@@ -1,6 +1,6 @@
 {
   "name": "dshen",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DSHEN — the DSH Ex Nihilo plugin suite: installs and composes the Ex Nihilo bundles.",
   "type": "module",
   "main": "index.js",
@@ -27,7 +27,7 @@
   ],
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.2.2-rc.3"
+    "dsh": "^0.3.0-rc.2"
   },
   "dsh": {
     "bundle": {

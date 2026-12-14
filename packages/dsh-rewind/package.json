@@ -1,6 +1,6 @@
 {
   "name": "dshen-rewind",
-  "version": "1.8.7",
+  "version": "1.8.8",
   "description": "Per-turn file snapshots with /rewind, a per-message restore that forks a new conversation, and a recoverable trash for archived sessions.",
   "type": "module",
   "main": "index.js",
@@ -33,7 +33,7 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.2.2-rc.3"
+    "dsh": "^0.3.0-rc.2"
   },
   "dsh": {
     "bundle": {
