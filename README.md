@@ -4,31 +4,32 @@
 
 | 插件 | 做什么 | 说明 |
 |---|---|---|
-| **dshen-env-picker** | 输入框左下多一个环境按钮：按会话选 Python / Node.js / C / C++ / Java / GDB，选择写进提示词 | [说明](packages/dsh-env-picker) |
+| **dshen-env-picker** | 按会话选 Python / Node.js / C / C++ / Java / GDB 并写进提示词；浮层工作台管理会话选择，插件详情页可预设新会话默认开关与默认环境 | [说明](packages/dsh-env-picker) |
 | **dshen-rewind** | 每一轮改文件前先留快照（`/rewind`）；归档的会话进回收站，可还原或彻底删除 | [说明](packages/dsh-rewind) |
 | **dshen** | 套件：把上面这些打成一包（需先在仓库里 `pnpm install`，未对外发布） | [说明](packages/dshen) |
 
 ## 安装
 
-目前没有发布到任何包管理器，只能**下载仓库后从本地目录装**。前提：DSH `0.3.0-rc.2` 及以上。
+目前没有发布到任何包管理器，只能**下载仓库后从本地目录装**。环境选择器需要 DSH `0.3.0-rc.4` 及以上，回收站需要 `0.3.0-rc.2` 及以上。
 
 1. 下载仓库：页面右上 **Code → Download ZIP**，或者 `git clone https://github.com/Eaick/DSH-Ex-Nihilo.git`
 2. 解压到任意位置（路径里最好别有空格）
-3. 打开 DSH：**插件 → 添加插件**，填入插件目录的绝对路径：
+3. 在仓库根目录执行 `pnpm install`（环境选择器依赖 `@deepseek-ai/schemastery`，链接安装不会自动安装工作区依赖）；
+4. 打开 DSH：**插件 → 添加插件**，填入插件目录的绝对路径：
    - 环境选择器：`<解压目录>\packages\dsh-env-picker`
    - 回收站 / 回滚：`<解压目录>\packages\dsh-rewind`
-4. 刷新一次页面
+5. 刷新一次页面
 
 装好后的样子：
 
-- 输入框左下角多出环境按钮，显示当前 Python / Node.js 环境；
+- 输入框工具行左侧多出环境按钮，显示当前启用的环境；在「插件 → 会话环境选择器」可以配置新会话默认值；
 - 侧边栏 Plugins / Schedules 旁多出「回收站」，助手消息的工具调用下方多出回滚菜单。
 
 不想点界面也可以对 agent 说：`install_bundle`，`target` 填这两个目录的绝对路径。
 
 ## 兼容性
 
-- DSH：每个包声明 `engines.dsh = ^0.3.0-rc.2`，版本不匹配时安装会被拒绝，而不是装上后崩溃。
+- DSH：版本不匹配时安装会被拒绝，而不是装上后崩溃（`dshen-env-picker` 为 `^0.3.0-rc.4`，`dshen-rewind` 为 `^0.3.0-rc.2`）。
 - 平台：Web 客户端（`platform: web`）。
 - 无需构建：`client.js` 是浏览器可直接加载的模块。
 

@@ -16,6 +16,7 @@
 import { exec } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import Schema from '@deepseek-ai/schemastery'
 
 export const name = 'env-picker'
 export const inject = ['agents', 'commands', 'shellEnv', 'sessionProjections', 'systemPrompt']
@@ -31,6 +32,51 @@ const SECTION_ORDER = 1500
 
 /** Toolchain groups in display order; each maps to one selectable environment. */
 const KIND_LABELS = { python: 'Python', node: 'Node.js', c: 'C', cpp: 'C++', java: 'Java', gdb: '调试器' }
+const KIND_ORDER = ['python', 'node', 'c', 'cpp', 'java', 'gdb']
+const DEFAULT_ENABLED = [...KIND_ORDER]
+const DEFAULT_TINT = '#4176e6'
+const DEFAULT_FIELDS = {
+  python: 'defaultPython',
+  node: 'defaultNode',
+  c: 'defaultC',
+  cpp: 'defaultCpp',
+  java: 'defaultJava',
+  gdb: 'defaultGdb',
+}
+const VOLATILE_FIELDS = ['defaultEnabled', ...Object.values(DEFAULT_FIELDS), 'tintColor']
+const CATALOG_API_PATH = '/api/dsh-env-picker/catalog'
+
+/** A preconfigured executable accepted under each language key. */
+const configuredEnvSchema = Schema.object({
+  id: Schema.string(),
+  label: Schema.string(),
+  path: Schema.string().required(),
+  home: Schema.string(),
+  detail: Schema.string(),
+})
+
+/**
+ * Plugin config. The default fields are volatile so the Plugins page can edit
+ * them live through `configForms`; the legacy arrays and promptOrder stay
+ * ordinary fields and keep working from `cordis.patch.yml`.
+ */
+export const Config = Schema.object({
+  defaultEnabled: Schema.array(Schema.union(KIND_ORDER)).default([...DEFAULT_ENABLED]).volatile(),
+  defaultPython: Schema.string().default('').volatile(),
+  defaultNode: Schema.string().default('').volatile(),
+  defaultC: Schema.string().default('').volatile(),
+  defaultCpp: Schema.string().default('').volatile(),
+  defaultJava: Schema.string().default('').volatile(),
+  defaultGdb: Schema.string().default('').volatile(),
+  tintColor: Schema.string().default(DEFAULT_TINT).volatile(),
+  python: Schema.array(configuredEnvSchema).default([]),
+  node: Schema.array(configuredEnvSchema).default([]),
+  c: Schema.array(configuredEnvSchema).default([]),
+  cpp: Schema.array(configuredEnvSchema).default([]),
+  java: Schema.array(configuredEnvSchema).default([]),
+  gdb: Schema.array(configuredEnvSchema).default([]),
+  promptOrder: Schema.number().default(1500),
+})
 const KIND_ALIASES = {
   python: 'python', py: 'python',
   node: 'node', nodejs: 'node', js: 'node',
@@ -332,19 +378,61 @@ async function buildCatalog(config) {
   return groups
 }
 
+/** Read an ordinary value or a Schemastery volatile reference. */
+function readConfigValue(value) {
+  return value !== null && typeof value === 'object' && typeof value.get === 'function' ? value.get() : value
+}
+
+/** Keep the glass tint to a 6-digit hex color; invalid values fall back to the default blue. */
+function normalizeTint(value) {
+  const raw = typeof value === 'string' ? value.trim() : ''
+  if (/^#[0-9a-f]{6}$/i.test(raw)) return raw.toLowerCase()
+  if (/^#[0-9a-f]{3}$/i.test(raw)) {
+    return `#${raw.slice(1).split('').map(character => character + character).join('').toLowerCase()}`
+  }
+  return DEFAULT_TINT
+}
+
+/** Resolve the live plugin config into plain values for catalog/default derivation. */
+function readPluginSettings(config) {
+  const source = config !== null && typeof config === 'object' ? config : {}
+  const settings = {}
+  for (const key of [...VOLATILE_FIELDS, 'promptOrder']) {
+    if (key in source) settings[key] = readConfigValue(source[key])
+  }
+  for (const kind of KIND_ORDER) {
+    if (Array.isArray(source[kind])) settings[kind] = source[kind]
+  }
+  return settings
+}
+
+/** A session begins with no overrides; plugin defaults are applied when reading it. */
+function emptyState() {
+  return { current: {}, enabled: {}, custom: [], hidden: [] }
+}
+
+/** Normalize the configured default-enabled list; an absent value keeps all languages on. */
+function defaultEnabledSet(settings) {
+  if (!Array.isArray(settings.defaultEnabled)) return new Set(DEFAULT_ENABLED)
+  return new Set(settings.defaultEnabled.filter(kind => KIND_ORDER.includes(kind)))
+}
+
 /**
- * Default state: one selected option and one enable flag per group.
- * Custom (user-added) options and hidden detected options live in the session.
+ * Defaults supplied by plugin config: the selected option and enable flag per
+ * group. Session state only stores explicit deviations from these defaults.
  */
 function defaultsOf(groups, config) {
-  const settings = config !== null && typeof config === 'object' ? config : {}
+  const settings = readPluginSettings(config)
+  const enabledKinds = defaultEnabledSet(settings)
   const current = {}
   const enabled = {}
   for (const group of groups) {
-    const wanted = settings[`default${group.kind[0].toUpperCase()}${group.kind.slice(1)}`]
-    const match = typeof wanted === 'string' ? group.options.find(item => item.id === wanted) : undefined
-    current[group.kind] = (match ?? group.options[0]).id
-    enabled[group.kind] = true
+    const wanted = settings[DEFAULT_FIELDS[group.kind]]
+    const match = typeof wanted === 'string' && wanted.trim().length > 0
+      ? findOption(group.options, wanted.trim())
+      : undefined
+    current[group.kind] = (match ?? group.options[0])?.id
+    enabled[group.kind] = enabledKinds.has(group.kind)
   }
   return { current, enabled, custom: [], hidden: [] }
 }
@@ -358,15 +446,19 @@ function effectiveOptions(group, state) {
   return [...group.options, ...custom].filter(item => !hidden.has(`${group.kind}:${item.id}`))
 }
 
-/** The selected option of one group, falling back to the first visible one. */
-function currentOf(group, state) {
+/** The selected option of one group: session override, plugin default, then first visible. */
+function currentOf(group, state, defaults) {
   const options = effectiveOptions(group, state)
-  return options.find(item => item.id === state.current?.[group.kind]) ?? options[0]
+  const forced = state.current?.[group.kind]
+  const wanted = forced !== undefined ? forced : defaults?.current?.[group.kind]
+  return options.find(item => item.id === wanted) ?? options[0]
 }
 
-/** One group is active unless the session disabled it. */
-function groupEnabled(state, kind) {
-  return state.enabled?.[kind] !== false
+/** One group uses its session override when present, otherwise the plugin default. */
+function groupEnabled(state, kind, defaults) {
+  const forced = state.enabled?.[kind]
+  if (forced !== undefined) return forced !== false
+  return defaults?.enabled?.[kind] !== false
 }
 
 /** Split one command line into tokens, honoring double and single quotes. */
@@ -431,15 +523,24 @@ function findOption(options, id) {
 function reduce(groups, defaults, state, action) {
   if (action === null || action.kind === 'report') return state
   if (action.kind === 'reset') {
-    return { ...defaults, custom: state.custom, enabled: { ...defaults.enabled } }
+    // Clearing overrides returns the session to the plugin defaults. Custom
+    // environments are user data, so they survive; hidden detections return.
+    return { current: {}, enabled: {}, custom: state.custom ?? [], hidden: [] }
   }
   const group = groups.find(item => item.kind === action.group)
   if (group === undefined) return state
+  const current = state.current ?? {}
+  const enabledMap = state.enabled ?? {}
+  const customList = state.custom ?? []
+  const hiddenList = state.hidden ?? []
 
   if (action.kind === 'enable' || action.kind === 'disable') {
     const next = action.kind === 'enable'
-    if (groupEnabled(state, group.kind) === next) return state
-    return { ...state, enabled: { ...state.enabled, [group.kind]: next } }
+    if (groupEnabled(state, group.kind, defaults) === next) return state
+    const enabled = { ...enabledMap }
+    if (next === (defaults.enabled?.[group.kind] !== false)) delete enabled[group.kind]
+    else enabled[group.kind] = next
+    return { ...state, enabled }
   }
 
   if (action.kind === 'add') {
@@ -448,7 +549,7 @@ function reduce(groups, defaults, state, action) {
     if (label.length === 0 || path.length === 0) return state
     const taken = new Set([
       ...group.options.map(item => item.id),
-      ...state.custom.filter(item => item.kind === group.kind).map(item => item.id),
+      ...customList.filter(item => item.kind === group.kind).map(item => item.id),
     ])
     const base = toId(label)
     let id = base
@@ -457,53 +558,55 @@ function reduce(groups, defaults, state, action) {
     const entry = { kind: group.kind, id, label, path }
     return {
       ...state,
-      custom: [...state.custom, entry],
-      current: { ...state.current, [group.kind]: id },
+      custom: [...customList, entry],
+      current: { ...current, [group.kind]: id },
     }
   }
 
   if (action.kind === 'remove') {
     const found = findOption(effectiveOptions(group, state), action.id)
     if (found === undefined) return state
-    const customIndex = state.custom.findIndex(item => item.kind === group.kind && item.id === found.id)
+    const customIndex = customList.findIndex(item => item.kind === group.kind && item.id === found.id)
     if (customIndex >= 0) {
-      const custom = state.custom.filter((_, index) => index !== customIndex)
-      const remaining = [...group.options, ...custom.filter(item => item.kind === group.kind)]
-        .filter(item => !state.hidden.includes(`${group.kind}:${item.id}`))
-      const nextCurrent = state.current[group.kind] === found.id
-        ? (remaining[0]?.id ?? state.current[group.kind])
-        : state.current[group.kind]
-      return { ...state, custom, current: { ...state.current, [group.kind]: nextCurrent } }
+      const custom = customList.filter((_, index) => index !== customIndex)
+      const nextCurrent = { ...current }
+      if (nextCurrent[group.kind] === found.id) delete nextCurrent[group.kind]
+      return { ...state, custom, current: nextCurrent }
     }
-    const hidden = [...state.hidden, `${group.kind}:${found.id}`]
-    const remaining = group.options.filter(item => !hidden.includes(`${group.kind}:${item.id}`))
-    const nextCurrent = state.current[group.kind] === found.id
-      ? (remaining[0]?.id ?? state.current[group.kind])
-      : state.current[group.kind]
-    return { ...state, hidden, current: { ...state.current, [group.kind]: nextCurrent } }
+    const hidden = [...hiddenList, `${group.kind}:${found.id}`]
+    const nextCurrent = { ...current }
+    if (nextCurrent[group.kind] === found.id) delete nextCurrent[group.kind]
+    return { ...state, hidden, current: nextCurrent }
   }
 
   if (action.kind === 'show' || action.kind === 'showall') {
     const hidden = action.kind === 'showall'
-      ? state.hidden.filter(item => !item.startsWith(`${group.kind}:`))
-      : state.hidden.filter(item => {
+      ? hiddenList.filter(item => !item.startsWith(`${group.kind}:`))
+      : hiddenList.filter(item => {
         if (!item.startsWith(`${group.kind}:`)) return true
-        const found = findOption([...group.options, ...state.custom], action.id)
+        const found = findOption([...group.options, ...customList], action.id)
         return found === undefined || item !== `${group.kind}:${found.id}`
       })
-    if (hidden.length === state.hidden.length) return state
+    if (hidden.length === hiddenList.length) return state
     return { ...state, hidden }
   }
 
   const options = effectiveOptions(group, state)
   const found = findOption(options, action.id)
-  if (found === undefined || state.current[group.kind] === found.id) return state
-  return { ...state, current: { ...state.current, [group.kind]: found.id } }
+  if (found === undefined) return state
+  if (defaults?.current?.[group.kind] === found.id) {
+    if (!Object.hasOwn(current, group.kind)) return state
+    const next = { ...current }
+    delete next[group.kind]
+    return { ...state, current: next }
+  }
+  if (currentOf(group, state, defaults)?.id === found.id) return state
+  return { ...state, current: { ...current, [group.kind]: found.id } }
 }
 
 /** Backward-compatible alias for {@link currentOf}. */
-function pick(group, state) {
-  return currentOf(group, state)
+function pick(group, state, defaults) {
+  return currentOf(group, state, defaults)
 }
 
 /** Render one environment for prompt text. */
@@ -543,13 +646,13 @@ function usageOf(group, item, debuggerItem) {
 }
 
 /** Build the model-facing guidance for one selection (disabled groups are omitted). */
-function renderPrompt(groups, state) {
-  const active = groups.filter(group => groupEnabled(state, group.kind))
+function renderPrompt(groups, state, defaults) {
+  const active = groups.filter(group => groupEnabled(state, group.kind, defaults))
   const current = active
-    .map(group => ({ group, item: pick(group, state) }))
+    .map(group => ({ group, item: pick(group, state, defaults) }))
     .filter(pair => pair.item !== undefined)
   const gdbGroup = active.find(group => group.kind === 'gdb')
-  const debuggerItem = gdbGroup === undefined ? undefined : pick(gdbGroup, state)
+  const debuggerItem = gdbGroup === undefined ? undefined : pick(gdbGroup, state, defaults)
   if (current.length === 0) return ''
   const summary = current
     .map(({ group, item }) => `${group.label} 环境：${item.label}（${describeEntry(item)}）`)
@@ -564,11 +667,11 @@ function renderPrompt(groups, state) {
 }
 
 /** One-line summary of the current selection, used by the command receipt. */
-function summarize(groups, state) {
+function summarize(groups, state, defaults) {
   return groups
     .flatMap(group => {
-      if (!groupEnabled(state, group.kind)) return [`${group.label}：已关闭`]
-      const item = pick(group, state)
+      if (!groupEnabled(state, group.kind, defaults)) return [`${group.label}：已关闭`]
+      const item = pick(group, state, defaults)
       const ids = effectiveOptions(group, state).map(option => option.id).join(' / ')
       return [`${group.label}：${item === undefined ? '（无可用环境）' : item.label}（${ids}）`]
     })
@@ -582,18 +685,20 @@ function summarize(groups, state) {
  * @param config - plugin row configuration.
  */
 export async function apply(ctx, config = {}) {
-  const settings = config !== null && typeof config === 'object' ? config : {}
+  const readSettings = () => readPluginSettings(config)
+  const settings = readSettings()
   const groups = await buildCatalog(settings)
-  const defaults = defaultsOf(groups, settings)
+  let defaults = defaultsOf(groups, settings)
+  let tint = normalizeTint(settings.tintColor)
   let handle
 
   /** Current selection for one session, derived from its committed command log. */
   const selectionOf = (session) => {
-    if (session === undefined || session === null || handle === undefined) return defaults
+    if (session === undefined || session === null || handle === undefined) return emptyState()
     try {
-      return handle.stateOf(session) ?? defaults
+      return handle.stateOf(session) ?? emptyState()
     } catch {
-      return defaults
+      return emptyState()
     }
   }
 
@@ -608,9 +713,9 @@ export async function apply(ctx, config = {}) {
 
   handle = await ctx.sessionProjections.register({
     key: PROJECTION_KEY,
-    stateVersion: 2,
+    stateVersion: 3,
     stateSchema: schemaFacade(),
-    init: () => ({ ...defaults }),
+    init: () => emptyState(),
     apply: (state, event) => {
       if (event.type !== 'command/run') return state
       const data = event.data
@@ -622,16 +727,17 @@ export async function apply(ctx, config = {}) {
       summary: false,
       view: (state) => {
         const view = {
+          tintColor: tint,
           groups: groups.map(group => {
             const options = effectiveOptions(group, state)
-            const current = pick(group, state)
+            const current = pick(group, state, defaults)
             return {
               kind: group.kind,
               label: group.label,
-              enabled: groupEnabled(state, group.kind),
+              enabled: groupEnabled(state, group.kind, defaults),
               current: current === undefined ? null : viewOption(current),
               options: options.map(viewOption),
-              hiddenCount: state.hidden.filter(item => item.startsWith(`${group.kind}:`)).length,
+              hiddenCount: (state.hidden ?? []).filter(item => item.startsWith(`${group.kind}:`)).length,
             }
           }),
         }
@@ -639,6 +745,65 @@ export async function apply(ctx, config = {}) {
       },
     },
   })
+
+  // The default fields are volatile, so the plugin stays mounted while the
+  // Plugins page saves them. Re-derive defaults from the committed refs and let
+  // every session read the new values on its next prompt, shell call or refresh.
+  ctx.on('loader/volatile-update', (paths) => {
+    if (!Array.isArray(paths) || !paths.some(path => VOLATILE_FIELDS.includes(path?.[0]))) return
+    defaults = defaultsOf(groups, readSettings())
+    tint = normalizeTint(readSettings().tintColor)
+  })
+
+  // The bundle config page lives outside any session. This read-only route
+  // gives it the same detected catalog that the session projection exposes.
+  const catalogPayload = () => ({
+    version: 1,
+    ok: true,
+    generatedAt: new Date().toISOString(),
+    tintColor: tint,
+    groups: groups.map(group => ({
+      kind: group.kind,
+      label: group.label,
+      options: group.options.map(viewOption),
+    })),
+    defaults: {
+      enabled: { ...defaults.enabled },
+      current: { ...defaults.current },
+    },
+  })
+  const handleCatalogRequest = (request) => {
+    const method = String(request?.method ?? 'GET').toUpperCase()
+    if (method !== 'GET' && method !== 'HEAD') {
+      return new Response(JSON.stringify({ version: 1, ok: false, error: { code: 'method-not-allowed', message: '仅支持 GET' } }), {
+        status: 405,
+        headers: { 'content-type': 'application/json; charset=utf-8', allow: 'GET, HEAD', 'cache-control': 'no-store' },
+      })
+    }
+    const body = JSON.stringify(catalogPayload())
+    return new Response(method === 'HEAD' ? null : body, {
+      status: 200,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+    })
+  }
+  let disposeCatalogRoute = () => {}
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['connection'], (scope) => {
+      const connection = scope?.connection ?? ctx.get('connection')
+      if (connection === undefined || typeof connection.fetch?.register !== 'function') return
+      try {
+        disposeCatalogRoute()
+      } catch {
+        // A replaced connection service may already have disposed the route.
+      }
+      disposeCatalogRoute = ctx.effect(() => connection.fetch.register({
+        path: CATALOG_API_PATH,
+        methods: ['GET', 'HEAD'],
+        requestBody: 'buffered',
+        fetch: request => handleCatalogRequest(request),
+      }), 'env-picker: catalog route')
+    })
+  }
 
   ctx.commands.register({
     name: COMMAND_NAME,
@@ -653,10 +818,10 @@ export async function apply(ctx, config = {}) {
         }
       }
       const state = selectionOf(invocation.agent?.session)
-      if (action.kind === 'report') return { kind: 'success', text: summarize(groups, state) }
+      if (action.kind === 'report') return { kind: 'success', text: summarize(groups, state, defaults) }
       if (action.kind === 'reset') {
-        const restored = { ...defaults, custom: state.custom, enabled: { ...defaults.enabled } }
-        return { kind: 'success', text: `已恢复默认：${summarize(groups, restored)}` }
+        const restored = reduce(groups, defaults, state, action)
+        return { kind: 'success', text: `已恢复默认：${summarize(groups, restored, defaults)}` }
       }
       const group = groups.find(item => item.kind === action.group)
       if (group === undefined) return { kind: 'error', text: `未知类型：${action.group}` }
@@ -676,7 +841,7 @@ export async function apply(ctx, config = {}) {
       if (action.kind === 'remove') {
         const found = findOption(effectiveOptions(group, state), action.id)
         if (found === undefined) return { kind: 'error', text: `未知 ${group.label} 环境：${action.id}` }
-        const custom = state.custom.some(item => item.kind === group.kind && item.id === found.id)
+        const custom = (state.custom ?? []).some(item => item.kind === group.kind && item.id === found.id)
         return { kind: 'success', text: `已${custom ? '删除' : '隐藏'} ${group.label} 环境：${found.label}` }
       }
       if (action.kind === 'show' || action.kind === 'showall') {
@@ -711,10 +876,10 @@ export async function apply(ctx, config = {}) {
       if (session === undefined) return {}
       const state = selectionOf(session)
       const value = (kind) => {
-        if (!groupEnabled(state, kind)) return undefined
+        if (!groupEnabled(state, kind, defaults)) return undefined
         const group = groups.find(item => item.kind === kind)
         if (group === undefined) return undefined
-        return pick(group, state)
+        return pick(group, state, defaults)
       }
       const python = value('python')
       const node = value('node')
@@ -738,7 +903,7 @@ export async function apply(ctx, config = {}) {
   ctx.systemPrompt.section({
     name: SECTION_NAME,
     order: Number.isFinite(settings.promptOrder) ? settings.promptOrder : SECTION_ORDER,
-    text: () => renderPrompt(groups, defaults),
+    text: () => renderPrompt(groups, emptyState(), defaults),
   })
 
   // Per-agent scoped section shadows the global one with the session's own choice.
@@ -758,7 +923,7 @@ export async function apply(ctx, config = {}) {
     const dispose = agent.ctx.systemPrompt.section({
       name: SECTION_NAME,
       order,
-      text: () => renderPrompt(groups, selectionOf(agent.session)),
+      text: () => renderPrompt(groups, selectionOf(agent.session), defaults),
     })
     sections.set(agent.id, dispose)
   }
@@ -788,4 +953,20 @@ export async function apply(ctx, config = {}) {
 }
 
 /** Test seam: the pure helpers, exported for local verification only. */
-export const __internals = { buildCatalog, defaultsOf, parseArgs, reduce, renderPrompt, summarize, toId, findOption }
+export const __internals = {
+  buildCatalog,
+  defaultsOf,
+  emptyState,
+  effectiveOptions,
+  findOption,
+  groupEnabled,
+  normalizeTint,
+  parseArgs,
+  readPluginSettings,
+  reduce,
+  renderPrompt,
+  summarize,
+  toId,
+  currentOf,
+  CONFIG: { KIND_ORDER, DEFAULT_ENABLED, DEFAULT_TINT, DEFAULT_FIELDS, VOLATILE_FIELDS, CATALOG_API_PATH },
+}

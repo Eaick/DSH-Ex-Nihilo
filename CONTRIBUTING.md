@@ -32,8 +32,9 @@ pnpm install
 ## 测试
 
 ```bash
-# 环境选择器（Host 逻辑）
+# 环境选择器（Host 逻辑与接入集成）
 node packages/dsh-env-picker/test/smoke.mjs
+node packages/dsh-env-picker/test/apply.mjs
 
 # 回滚 + 回收站（105 个用例）
 cd packages/dsh-rewind && node test/run-tests.mjs

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "会话环境选择器",
-    "description": "为每个会话选择 Python / Node.js / C++ / Java 运行环境，并把「我指定你在 Python 环境：xxx，Node.js 环境：xxx，C/C++ 环境：xxx，Java 环境：xxx」注入每个请求的系统提示词；输入框左侧有环境按钮，上方有选择面板，也可以直接使用 /env 命令。",
+    "description": "为每个会话选择 Python / Node.js / C / C++ / Java / 调试器环境并注入每个请求的系统提示词；输入框工具行有浮层工作台，还可在插件详情页预设新会话默认开启的语言与默认环境，或使用 /env 命令临时调整。",
     "detail": "docs/DETAIL.md"
   }
 }

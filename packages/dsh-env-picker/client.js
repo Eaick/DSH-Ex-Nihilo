@@ -1,10 +1,10 @@
 /**
  * Session environment picker — Web (browser) half.
  *
- * A compact trigger in the composer tool row shows the session's current Python,
- * Node.js, C/C++ and Java environments; it opens a frosted picker above the
- * composer card. Picks run the Host `/env` command, so the Host owns validation,
- * the durable log record, and the pushed `envPicker` projection both halves read.
+ * A compact trigger in the composer tool row shows the session's current
+ * environments and opens a floating workbench above the composer. A second
+ * registration puts the plugin-level defaults on the bundle detail page in
+ * Plugins, backed by the live volatile Config form.
  */
 window.__ModuleLoader__.load({
   id: 'dshen-env-picker',
@@ -12,8 +12,38 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
+    const CONFIG_NAMESPACE = 'env-picker'
+    const CATALOG_ROUTE = 'api/dsh-env-picker/catalog'
+    const KIND_ORDER = ['python', 'node', 'c', 'cpp', 'java', 'gdb']
+    const KIND_META = [
+      { kind: 'python', label: 'Python' },
+      { kind: 'node', label: 'Node.js' },
+      { kind: 'c', label: 'C' },
+      { kind: 'cpp', label: 'C++' },
+      { kind: 'java', label: 'Java' },
+      { kind: 'gdb', label: '调试器' },
+    ]
+    const DEFAULT_FIELD = {
+      python: 'defaultPython',
+      node: 'defaultNode',
+      c: 'defaultC',
+      cpp: 'defaultCpp',
+      java: 'defaultJava',
+      gdb: 'defaultGdb',
+    }
+    const DEFAULT_TINT = '#4176e6'
+    const TINT_PRESETS = [
+      { value: '#4176e6', label: '海蓝' },
+      { value: '#0ea5e9', label: '天青' },
+      { value: '#14b8a6', label: '青绿' },
+      { value: '#10b981', label: '翠绿' },
+      { value: '#f59e0b', label: '琥珀' },
+      { value: '#f43f5e', label: '绯红' },
+      { value: '#8b5cf6', label: '鸢尾紫' },
+    ]
+
     /** Shared open/closed state for the trigger and the dock panel. */
-    const panel = { open: false, listeners: new Set() }
+    const panel = { open: false, listeners: new Set(), triggerEl: null }
     const notify = () => {
       for (const listener of panel.listeners) listener()
     }
@@ -34,347 +64,1334 @@ window.__ModuleLoader__.load({
 
     /** Package-owned stylesheet; disposed with the plugin. */
     const CSS = `
-.env-picker-trigger {
+/* ── Liquid glass: frosted porcelain, specular edges, system blue ───── */
+.ep-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.ep-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.ep-icon svg { display: block; }
+.ep-mono { font-family: ui-monospace, "SF Mono", "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+
+/* Composer trigger — a translucent glass capsule */
+.ep-trigger {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 9px;
-  background: transparent;
+  height: 30px;
+  max-width: min(420px, 100%);
+  padding: 3px 8px 3px 10px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-bg-layer-1) 46%, var(--dsw-alias-label-primary) 11%);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 50%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 72%, transparent),
+    0 2px 8px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 8%, transparent);
+  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
   color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: 12px;
   line-height: 1;
-  cursor: pointer;
   white-space: nowrap;
-  max-width: 420px;
-  overflow: hidden;
-  transition: background .12s ease, color .12s ease;
+  cursor: pointer;
+  transition: background .18s ease, box-shadow .18s ease, color .18s ease, transform .18s ease;
 }
-.env-picker-trigger:hover,
-.env-picker-trigger[aria-expanded="true"] {
-  background: var(--dsw-alias-bg-layer-2);
+.ep-trigger:hover,
+.ep-trigger[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--ep-tint, var(--dsw-alias-state-business-primary)) 28%, var(--dsw-alias-bg-layer-1) 30%);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 72%, transparent);
   color: var(--dsw-alias-label-primary);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent),
+    0 4px 14px -3px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 20%, transparent);
 }
-.env-picker-trigger .env-picker-icon,
-.env-picker-group-label .env-picker-icon {
-  display: inline-flex;
-  align-items: center;
-}
-.env-picker-icon svg { display: block; }
-.env-picker-trigger .env-picker-value {
-  max-width: 104px;
+.ep-trigger:active { transform: scale(.985); }
+.ep-trigger-segment { display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; }
+.ep-trigger-icons { display: inline-flex; align-items: center; gap: 1px; flex: 0 0 auto; }
+.ep-trigger-value {
+  max-width: 108px;
   overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-weight: 560;
+  letter-spacing: -.01em;
   text-overflow: ellipsis;
 }
-.env-picker-trigger .env-picker-sep { opacity: .3; }
-.env-picker-trigger .env-picker-chevron {
-  font-size: 9px;
-  opacity: .55;
-  transition: transform .15s ease;
+.ep-trigger-sep { width: 1px; height: 12px; flex: 0 0 auto; background: color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent); }
+.ep-trigger-empty { color: var(--dsw-alias-label-secondary); font-weight: 550; }
+.ep-trigger-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 20px;
+  margin-left: 1px;
+  color: var(--dsw-alias-label-secondary);
+  transition: transform .2s cubic-bezier(.3,.8,.3,1), color .18s ease;
 }
+.ep-trigger[aria-expanded="true"] .ep-trigger-chevron { transform: rotate(180deg); color: var(--dsw-alias-label-primary); }
 
-.env-picker-slot {
-  /* Zero-height anchor: the panel floats above the composer instead of pushing it. */
+/* Liquid glass workbench */
+.ep-panel,
+.ep-config {
+  --ep-accent: var(--ep-tint, var(--dsw-alias-state-business-primary));
+  --ep-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --ep-mono: ui-monospace, "SF Mono", "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace;
+  --ep-hairline: color-mix(in srgb, var(--dsw-alias-label-primary) 9%, transparent);
+  --ep-glass-strong: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 84%, transparent);
+  --ep-glass-medium: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 66%, transparent);
+  --ep-glass-soft: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 42%, transparent);
+  --ep-edge: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 53%, var(--dsw-alias-label-primary) 12%);
+  --ep-specular: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 78%, transparent);
+  --dsw-alias-brand-primary: var(--ep-accent);
+  --dsw-alias-button-primary-fill: var(--ep-accent);
+  --dsw-alias-button-primary-hover: color-mix(in srgb, var(--ep-accent) 86%, var(--dsw-alias-label-primary));
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--ep-font);
+  font-size: 12px;
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+}
+.ep-slot {
   position: relative;
   display: flex;
   justify-content: center;
   width: 100%;
   height: 0;
   z-index: 40;
+  pointer-events: none;
 }
-.env-picker-panel {
+.ep-panel {
+  pointer-events: auto;
   box-sizing: border-box;
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 8px;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  width: 70%;
-  max-width: 100%;
-  margin: 0 auto;
-  padding: 12px 16px;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 55%, transparent);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--dsw-alias-bg-overlay) 40%, transparent);
-  backdrop-filter: blur(28px) saturate(1.8);
-  -webkit-backdrop-filter: blur(28px) saturate(1.8);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent),
-    0 12px 34px color-mix(in srgb, #000 15%, transparent);
-  color: var(--dsw-alias-label-primary);
-  font-size: 12px;
-  animation: env-picker-in .16s ease-out both;
-}
-@keyframes env-picker-in {
-  from { opacity: 0; transform: translateY(6px) scale(.995); }
-  to { opacity: 1; transform: none; }
-}
-.env-picker-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.env-picker-title { font-size: 12px; font-weight: 600; }
-.env-picker-head-actions { display: inline-flex; align-items: center; gap: 4px; }
-.env-picker-action {
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font: inherit;
-  font-size: 11px;
-  line-height: 1;
-  cursor: pointer;
-}
-.env-picker-action:hover {
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-primary);
-}
-.env-picker-close {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-}
-.env-picker-close:hover { background: var(--dsw-alias-bg-layer-2); }
-.env-picker-body {
-  display: flex;
-  flex-direction: column;
-  max-height: 46vh;
-  overflow-y: auto;
-  padding-right: 2px;
-}
-.env-picker-group {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  align-items: center;
-  column-gap: 12px;
-  padding: 8px 0;
-}
-.env-picker-group + .env-picker-group {
-  border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 65%, transparent);
-}
-.env-picker-group-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--dsw-alias-label-secondary);
-}
-.env-picker-values {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-.env-picker-path {
-  margin-left: auto;
-  max-width: 52%;
-  text-align: right;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  color: color-mix(in srgb, var(--dsw-alias-label-secondary) 85%, transparent);
+  width: min(700px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  margin: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border: 1px solid var(--ep-edge);
+  border-radius: 30px;
+  background:
+    radial-gradient(112% 82% at 100% -8%, color-mix(in srgb, var(--ep-accent) 16%, transparent), transparent 56%),
+    radial-gradient(88% 72% at -8% 112%, color-mix(in srgb, var(--ep-accent) 10%, transparent), transparent 54%),
+    linear-gradient(155deg, var(--ep-glass-strong), var(--ep-glass-medium));
+  box-shadow:
+    inset 0 1px 0 var(--ep-specular),
+    inset 0 -1px 0 color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent),
+    0 36px 84px -22px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 58%, transparent),
+    0 10px 26px -10px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 28%, transparent);
+  backdrop-filter: blur(44px) saturate(190%) brightness(1.03);
+  -webkit-backdrop-filter: blur(44px) saturate(190%) brightness(1.03);
+  animation: ep-in .22s cubic-bezier(.22,.8,.24,1) both;
 }
-.env-picker-detail {
-  grid-column: 2;
-  margin: 2px 0 0 0;
-  max-width: 100%;
-  text-align: left;
-  opacity: .85;
+@keyframes ep-in {
+  from { opacity: 0; transform: translate(-50%, 10px) scale(.982); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
-.env-picker-hint { color: var(--dsw-alias-label-secondary); font-size: 11px; }
-
-.env-picker-tabs {
+.ep-head {
   display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-wrap: wrap;
-  padding: 2px 0 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 70%, transparent);
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px 14px;
 }
-.env-picker-tab {
+.ep-heading { min-width: 0; flex: 1; }
+.ep-eyebrow { display: none; }
+.ep-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 22px;
+  font-weight: 680;
+  letter-spacing: -.035em;
+  line-height: 1.24;
+}
+.ep-subtitle {
+  margin: 5px 0 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 450;
+  letter-spacing: -.005em;
+  line-height: 1.5;
+}
+.ep-head-actions { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.ep-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  height: 26px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--ep-edge);
+  border-radius: 999px;
+  background: var(--ep-glass-soft);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 56%, transparent),
+    0 1px 3px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 6%, transparent);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .16s ease, box-shadow .16s ease, border-color .16s ease, color .16s ease, opacity .16s ease;
+}
+.ep-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 16%, var(--ep-glass-strong));
+  background: var(--ep-glass-strong);
+  box-shadow:
+    inset 0 1px 0 var(--ep-specular),
+    0 3px 9px -2px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 14%, transparent);
+}
+.ep-btn:active:not(:disabled) { transform: scale(.975); }
+.ep-btn:disabled { opacity: .42; cursor: default; }
+.ep-btn-icon { width: 32px; padding: 0; }
+.ep-btn-primary {
+  border-color: transparent;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ep-accent) 86%, var(--dsw-alias-bg-layer-1)), var(--ep-accent));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 38%, transparent),
+    0 5px 14px -4px color-mix(in srgb, var(--ep-accent) 56%, transparent);
+  color: var(--dsw-alias-label-on-color);
+  font-weight: 620;
+}
+.ep-btn-primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: linear-gradient(180deg, var(--ep-accent), color-mix(in srgb, var(--ep-accent) 84%, var(--dsw-alias-label-primary)));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 34%, transparent),
+    0 7px 17px -4px color-mix(in srgb, var(--ep-accent) 62%, transparent);
+  color: var(--dsw-alias-label-on-color);
+}
+
+/* Segmented control — text only, no decorative icon */
+.ep-body { display: flex; flex-direction: column; min-width: 0; }
+.ep-nav {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 2px;
+  margin: 0 20px 2px;
+  padding: 3px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
+  box-shadow:
+    inset 0 1px 2px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 9%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-bg-layer-1) 26%, transparent);
+}
+.ep-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  height: 32px;
   padding: 0 8px;
   border: none;
-  border-radius: 7px;
+  border-radius: 11px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 550;
+  letter-spacing: -.005em;
   line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background .12s ease, color .12s ease;
+  transition: background .18s ease, color .18s ease, box-shadow .18s ease, opacity .18s ease;
 }
-.env-picker-tab:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
-.env-picker-tab[data-active="true"] {
-  background: color-mix(in srgb, #2f6bff 12%, transparent);
-  color: color-mix(in srgb, #2f6bff 78%, var(--dsw-alias-label-primary));
+.ep-tab:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 24%, transparent);
+  color: var(--dsw-alias-label-primary);
 }
-.env-picker-tab[data-off="true"] { opacity: .5; }
-.env-picker-tab[data-off="true"] .env-picker-tab-label { text-decoration: line-through; }
-.env-picker-manager { display: flex; flex-direction: column; gap: 8px; }
-.env-picker-toolbar {
+.ep-tab[aria-selected="true"] {
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 84%, transparent);
+  box-shadow:
+    0 2px 7px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 14%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 84%, transparent);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 650;
+}
+.ep-tab[data-off="true"] { color: color-mix(in srgb, var(--dsw-alias-label-secondary) 56%, transparent); }
+.ep-tab[data-off="true"][aria-selected="true"] { color: var(--dsw-alias-label-secondary); }
+.ep-tab:disabled { cursor: default; opacity: .64; }
+.ep-tab-copy { display: flex; align-items: center; min-width: 0; }
+.ep-tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ep-tab-value, .ep-tab-dot, .ep-tab .ep-icon { display: none; }
+
+/* Content */
+.ep-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-height: min(58vh, 432px);
+  padding: 14px 22px 16px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dsw-alias-scrollbar-bg-l1) transparent;
+}
+.ep-detail-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 22px;
+  gap: 14px;
+  margin-bottom: 12px;
+  padding: 0 2px;
 }
-.env-picker-toggle {
+.ep-detail-id { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.ep-glyph-tile {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 22px;
-  padding: 0 9px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ep-detail-copy { min-width: 0; }
+.ep-detail-title { margin: 0; color: var(--dsw-alias-label-primary); font-size: 19px; font-weight: 670; letter-spacing: -.03em; line-height: 1.28; }
+.ep-detail-meta { margin: 2px 0 0; color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 450; line-height: 1.4; }
+
+/* Apple-style standalone switch */
+.ep-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 2px 0 6px;
+  border: none;
   border-radius: 999px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 550;
   line-height: 1;
   cursor: pointer;
+  transition: color .16s ease, opacity .16s ease;
 }
-.env-picker-toggle .env-picker-switch {
-  width: 6px;
-  height: 6px;
+.ep-switch:hover:not(:disabled) { color: var(--dsw-alias-label-primary); }
+.ep-switch[aria-checked="true"] { color: var(--dsw-alias-label-primary); }
+.ep-switch:disabled { opacity: .5; cursor: default; }
+.ep-switch-track {
+  display: inline-flex;
+  align-items: center;
+  width: 38px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 25%, transparent);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 12%, transparent);
+  transition: background .22s cubic-bezier(.3,.8,.3,1), box-shadow .22s ease;
+}
+.ep-switch-thumb {
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--dsw-alias-switch-thumb);
+  box-shadow:
+    0 1px 3px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 30%, transparent),
+    0 0 0 .5px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 10%, transparent);
+  transition: transform .24s cubic-bezier(.3,.8,.3,1);
 }
-.env-picker-toggle[data-on="true"] {
-  border-color: color-mix(in srgb, #2f6bff 50%, transparent);
-  background: color-mix(in srgb, #2f6bff 10%, transparent);
-  color: color-mix(in srgb, #2f6bff 78%, var(--dsw-alias-label-primary));
+.ep-switch[aria-checked="true"] .ep-switch-track {
+  background: var(--ep-accent);
+  box-shadow:
+    inset 0 1px 2px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 12%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent);
 }
-.env-picker-list {
+.ep-switch[aria-checked="true"] .ep-switch-thumb { transform: translateX(16px); }
+
+.ep-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.ep-notice[data-tone="error"] {
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+.ep-notice-icon { flex: 0 0 auto; margin-top: 1px; color: var(--dsw-alias-label-secondary); }
+.ep-notice[data-tone="error"] .ep-notice-icon { color: var(--dsw-alias-state-error-primary); }
+
+.ep-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 24px;
+  margin: 0 2px 6px;
+}
+.ep-section-label { color: var(--dsw-alias-label-secondary); font-size: 11px; font-weight: 620; letter-spacing: .02em; line-height: 1.3; }
+.ep-list-tools { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.ep-list-count { color: var(--dsw-alias-label-secondary); font-size: 11px; white-space: nowrap; }
+
+/* Inset glass group for environments */
+.ep-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 30vh;
+  max-height: 234px;
+  padding: 4px;
   overflow-y: auto;
-  padding-right: 2px;
+  border: 1px solid color-mix(in srgb, var(--ep-glass-strong) 48%, var(--dsw-alias-label-primary) 9%);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 34%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 44%, transparent),
+    inset 0 0 14px color-mix(in srgb, var(--dsw-alias-bg-layer-1) 12%, transparent);
+  scrollbar-width: thin;
+  scrollbar-color: var(--dsw-alias-scrollbar-bg-l1) transparent;
 }
-.env-picker-item {
-  display: flex;
+.ep-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px;
-  border-radius: 8px;
-  transition: background .12s ease;
-}
-.env-picker-item:hover { background: var(--dsw-alias-bg-layer-2); }
-.env-picker-item[data-current="true"] { background: color-mix(in srgb, #2f6bff 9%, transparent); }
-.env-picker-item-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
   border: none;
-  border-radius: 8px;
+  border-radius: 13px;
   background: transparent;
-  color: var(--dsw-alias-label-primary);
+  transition: background .16s ease, box-shadow .16s ease;
+}
+.ep-option:hover { background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 46%, transparent); }
+.ep-option[data-current="true"] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ep-accent) 15%, var(--dsw-alias-bg-layer-1) 85%), color-mix(in srgb, var(--ep-accent) 11%, var(--dsw-alias-bg-layer-1) 89%));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 68%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--ep-accent) 25%, transparent),
+    0 4px 12px -5px color-mix(in srgb, var(--ep-accent) 40%, transparent);
+}
+.ep-option-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 6px 9px 10px;
+  border: none;
+  border-radius: 13px;
+  background: transparent;
+  color: inherit;
   font: inherit;
-  font-size: 12px;
   text-align: left;
   cursor: pointer;
 }
-.env-picker-radio { width: 10px; font-size: 10px; color: var(--dsw-alias-label-secondary); }
-.env-picker-item[data-current="true"] .env-picker-radio {
-  color: color-mix(in srgb, #2f6bff 78%, var(--dsw-alias-label-primary));
+.ep-option-main:disabled { cursor: default; }
+.ep-radio {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  flex: 0 0 auto;
+  border: 1.5px solid color-mix(in srgb, var(--dsw-alias-label-secondary) 42%, transparent);
+  border-radius: 50%;
+  background: transparent;
+  transition: border-color .16s ease, background .18s ease, box-shadow .18s ease;
 }
-.env-picker-item-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.env-picker-item-label { display: flex; align-items: center; gap: 6px; }
-.env-picker-tag {
-  font-size: 9px;
-  padding: 0 4px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 4px;
-  color: var(--dsw-alias-label-secondary);
+.ep-radio-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-switch-thumb);
+  transform: scale(0);
+  transition: transform .16s cubic-bezier(.3,.8,.3,1);
 }
-.env-picker-item-path {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  color: color-mix(in srgb, var(--dsw-alias-label-secondary) 85%, transparent);
+.ep-option[data-current="true"] .ep-radio {
+  border-color: var(--ep-accent);
+  background: var(--ep-accent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 28%, transparent),
+    0 2px 6px -1px color-mix(in srgb, var(--ep-accent) 42%, transparent);
+}
+.ep-option[data-current="true"] .ep-radio-dot { transform: scale(1); }
+.ep-option-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ep-option-label-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.ep-option-label { color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 570; letter-spacing: -.008em; line-height: 1.4; }
+.ep-option[data-current="true"] .ep-option-label { font-weight: 650; }
+.ep-option-path {
   overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--ep-mono);
+  font-size: 10.5px;
+  font-weight: 420;
+  letter-spacing: -.01em;
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.env-picker-item-remove {
-  width: 24px;
-  height: 24px;
+.ep-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ep-accent) 11%, transparent);
+  color: color-mix(in srgb, var(--ep-accent) 86%, var(--dsw-alias-label-primary));
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ep-option-remove {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
   margin-right: 4px;
   border: none;
-  border-radius: 6px;
+  border-radius: 50%;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
-  font-size: 14px;
-  line-height: 1;
   cursor: pointer;
-  opacity: .35;
-  transition: opacity .12s ease, background .12s ease, color .12s ease;
+  opacity: .44;
+  transition: opacity .16s ease, background .16s ease, color .16s ease;
 }
-.env-picker-item:hover .env-picker-item-remove,
-.env-picker-item-remove:focus-visible { opacity: 1; }
-.env-picker-item-remove:hover {
-  background: color-mix(in srgb, #ef4444 14%, transparent);
-  color: #ef4444;
+.ep-option:hover .ep-option-remove,
+.ep-option[data-current="true"] .ep-option-remove,
+.ep-option-remove:focus-visible { opacity: .78; }
+.ep-option-remove:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+  opacity: 1;
 }
-.env-picker-add { display: flex; align-items: center; gap: 6px; }
-.env-picker-input {
-  height: 26px;
-  width: 104px;
-  padding: 0 8px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font: inherit;
-  font-size: 12px;
-  outline: none;
-}
-.env-picker-input::placeholder { color: var(--dsw-alias-label-secondary); opacity: .7; }
-.env-picker-input:focus { border-color: color-mix(in srgb, #2f6bff 60%, transparent); }
-.env-picker-input-path { flex: 1; min-width: 140px; width: auto; }
-.env-picker-add-button {
-  height: 26px;
-  padding: 0 10px;
-  border: 1px dashed var(--dsw-alias-border-l2);
-  border-radius: 7px;
-  background: transparent;
+.ep-option-remove:disabled { cursor: default; }
+.ep-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 26px 18px;
+  border: 1px dashed color-mix(in srgb, var(--dsw-alias-label-primary) 14%, transparent);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 24%, transparent);
   color: var(--dsw-alias-label-secondary);
-  font: inherit;
   font-size: 12px;
-  cursor: pointer;
+  line-height: 1.6;
+  text-align: center;
 }
-.env-picker-add-button:disabled { opacity: .45; cursor: default; }
-.env-picker-add-button:not(:disabled):hover {
-  color: var(--dsw-alias-label-primary);
-  border-color: color-mix(in srgb, #2f6bff 55%, transparent);
-}
-.env-picker-empty { font-size: 11px; color: var(--dsw-alias-label-secondary); padding: 6px 2px; }
-`
+.ep-empty-title { color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600; }
 
+/* Custom environment composer */
+.ep-add { margin-top: 14px; padding: 0 2px; border: none; }
+.ep-add-title {
+  display: block;
+  margin-bottom: 7px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 620;
+  letter-spacing: .015em;
+  line-height: 1.4;
+}
+.ep-add-fields {
+  display: grid;
+  grid-template-columns: minmax(96px, .68fr) minmax(170px, 1.55fr) auto;
+  gap: 8px;
+  align-items: stretch;
+}
+.ep-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--ep-glass-strong) 44%, var(--dsw-alias-label-primary) 12%);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 52%, transparent);
+  box-shadow:
+    inset 0 1px 2px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 6%, transparent),
+    0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 42%, transparent);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+  outline: none;
+  transition: border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+.ep-input::placeholder { color: var(--dsw-alias-label-secondary); opacity: .78; }
+.ep-input:hover:not(:disabled) { border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 21%, transparent); }
+.ep-input:focus {
+  border-color: color-mix(in srgb, var(--ep-accent) 68%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 78%, transparent);
+  box-shadow:
+    0 0 0 3.5px color-mix(in srgb, var(--ep-accent) 20%, transparent),
+    inset 0 1px 2px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 5%, transparent);
+}
+.ep-input:disabled { opacity: .55; }
+.ep-add-button { height: 36px; padding: 0 16px; border-radius: 12px; font-weight: 620; }
+
+/* Footer */
+.ep-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 24px 14px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 450;
+  line-height: 1.5;
+}
+.ep-footer-hint { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ep-kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 40%, transparent);
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--ep-mono);
+  font-size: 10px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ep-footer-note { min-width: 0; }
+.ep-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px 24px 28px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.ep-loading-title { color: var(--dsw-alias-label-primary); font-size: 14px; font-weight: 600; }
+.ep-loading-actions { display: inline-flex; align-items: center; gap: 8px; }
+
+/* Focus ring */
+.ep-trigger:focus-visible,
+.ep-btn:focus-visible,
+.ep-tab:focus-visible,
+.ep-option-main:focus-visible,
+.ep-option-remove:focus-visible,
+.ep-switch:focus-visible,
+.ep-pref-toggle:focus-visible {
+  outline: 2px solid var(--ep-tint, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+/* ── Bundle detail configuration — shared liquid glass material ────── */
+.ep-config {
+  box-sizing: border-box;
+  position: relative;
+  margin: 2px 0 24px;
+  overflow: hidden;
+  border: 1px solid var(--ep-edge);
+  border-radius: 28px;
+  background:
+    radial-gradient(96% 118% at 100% -8%, color-mix(in srgb, var(--ep-accent) 15%, transparent), transparent 56%),
+    radial-gradient(82% 86% at -8% 112%, color-mix(in srgb, var(--ep-accent) 9%, transparent), transparent 54%),
+    linear-gradient(155deg, var(--ep-glass-strong), var(--ep-glass-medium));
+  box-shadow:
+    inset 0 1px 0 var(--ep-specular),
+    inset 0 -1px 0 color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent),
+    0 24px 56px -24px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 32%, transparent),
+    0 6px 18px -8px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 16%, transparent);
+  backdrop-filter: blur(38px) saturate(170%);
+  -webkit-backdrop-filter: blur(38px) saturate(170%);
+}
+.ep-config-head { padding: 24px 26px 18px; background: transparent; }
+.ep-config-heading { min-width: 0; }
+.ep-config-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 22px;
+  font-weight: 680;
+  letter-spacing: -.035em;
+  line-height: 1.28;
+}
+.ep-config-desc {
+  max-width: 650px;
+  margin: 6px 0 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.7;
+}
+.ep-config-body {
+  display: grid;
+  grid-template-columns: minmax(220px, .86fr) minmax(0, 1.4fr);
+  border-top: 1px solid var(--ep-hairline);
+}
+.ep-config-col { min-width: 0; padding: 18px 24px 22px; }
+.ep-config-col + .ep-config-col { border-left: 1px solid var(--ep-hairline); }
+.ep-config-col-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 12px; }
+.ep-col-index { display: none; }
+.ep-col-title { margin: 0; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 660; letter-spacing: -.012em; line-height: 1.3; }
+.ep-col-note { margin-left: auto; color: var(--dsw-alias-label-secondary); font-size: 11px; font-weight: 450; white-space: nowrap; }
+.ep-toggle-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ep-pref-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 42px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--ep-glass-strong) 46%, var(--dsw-alias-label-primary) 10%);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 34%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 44%, transparent);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 570;
+  letter-spacing: -.008em;
+  text-align: left;
+  cursor: pointer;
+  transition: background .18s ease, border-color .18s ease, box-shadow .18s ease, color .18s ease;
+}
+.ep-pref-toggle:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 18%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 48%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+.ep-pref-toggle[data-on="true"] {
+  border-color: color-mix(in srgb, var(--ep-accent) 24%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ep-accent) 13%, var(--dsw-alias-bg-layer-1) 87%), color-mix(in srgb, var(--ep-accent) 9%, var(--dsw-alias-bg-layer-1) 91%));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 68%, transparent),
+    0 3px 10px -5px color-mix(in srgb, var(--ep-accent) 34%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+.ep-pref-toggle:disabled { opacity: .55; cursor: default; }
+.ep-pref-toggle-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ep-mini-track {
+  display: inline-flex;
+  align-items: center;
+  width: 34px;
+  height: 20px;
+  flex: 0 0 auto;
+  padding: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 25%, transparent);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 11%, transparent);
+  transition: background .22s cubic-bezier(.3,.8,.3,1);
+}
+.ep-mini-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dsw-alias-switch-thumb);
+  box-shadow:
+    0 1px 3px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 28%, transparent),
+    0 0 0 .5px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 10%, transparent);
+  transition: transform .24s cubic-bezier(.3,.8,.3,1);
+}
+.ep-pref-toggle[data-on="true"] .ep-mini-track { background: var(--ep-accent); }
+.ep-pref-toggle[data-on="true"] .ep-mini-thumb { transform: translateX(14px); }
+.ep-col-caption { margin: 11px 0 0; color: var(--dsw-alias-label-secondary); font-size: 11px; font-weight: 450; line-height: 1.65; }
+
+.ep-pref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--ep-glass-strong) 46%, var(--dsw-alias-label-primary) 9%);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 34%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 44%, transparent),
+    inset 0 0 14px color-mix(in srgb, var(--dsw-alias-bg-layer-1) 12%, transparent);
+}
+.ep-pref-row {
+  display: grid;
+  grid-template-columns: 28px minmax(100px, .8fr) minmax(156px, 1.2fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 13px;
+  background: transparent;
+  transition: background .16s ease;
+}
+.ep-pref-row:hover { background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 44%, transparent); }
+.ep-pref-row[data-unknown="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 44%, transparent); }
+.ep-pref-row .ep-glyph-tile { width: 22px; height: 22px; background: transparent; border: none; box-shadow: none; }
+.ep-pref-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; cursor: pointer; }
+.ep-pref-name { color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600; letter-spacing: -.008em; line-height: 1.4; }
+.ep-pref-path {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--ep-mono);
+  font-size: 10.5px;
+  font-weight: 420;
+  letter-spacing: -.01em;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ep-pref-select { position: relative; min-width: 0; }
+.ep-select {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  height: 34px;
+  padding: 0 28px 0 11px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--ep-glass-strong) 44%, var(--dsw-alias-label-primary) 12%);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 54%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 52%, transparent);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  outline: none;
+  cursor: pointer;
+  transition: border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+.ep-select:hover:not(:disabled) { border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 21%, transparent); background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 68%, transparent); }
+.ep-select:focus {
+  border-color: color-mix(in srgb, var(--ep-accent) 68%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 78%, transparent);
+  box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--ep-accent) 20%, transparent);
+}
+.ep-select:disabled { opacity: .55; cursor: default; }
+.ep-select-option { background: var(--dsw-alias-bg-overlay); color: var(--dsw-alias-label-primary); }
+.ep-select-chevron {
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  display: inline-flex;
+  color: var(--dsw-alias-label-secondary);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.ep-pref-warning {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.ep-warning-icon { flex: 0 0 auto; margin-top: 1px; color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 80%, var(--dsw-alias-label-primary)); }
+.ep-pref-warning-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ep-accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.ep-pref-warning-link:disabled { cursor: default; opacity: .5; }
+.ep-pref-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 15px 14px;
+  border: 1px dashed color-mix(in srgb, var(--dsw-alias-label-primary) 14%, transparent);
+  border-radius: 14px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+.ep-config-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 26px 16px;
+  border-top: 1px solid var(--ep-hairline);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 20%, transparent);
+}
+.ep-config-foot-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 240px; }
+.ep-config-foot-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 450;
+  line-height: 1.6;
+}
+.ep-config-foot-icon { flex: 0 0 auto; margin-top: 1px; color: var(--dsw-alias-label-secondary); }
+.ep-config-status { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; font-weight: 570; line-height: 1.5; }
+.ep-config-status[data-tone="success"] { color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 42%, var(--dsw-alias-label-primary)); }
+.ep-config-status[data-tone="dirty"] { color: color-mix(in srgb, var(--dsw-alias-state-warn-label) 72%, var(--dsw-alias-label-primary)); }
+.ep-config-status[data-tone="error"] { color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 76%, var(--dsw-alias-label-primary)); }
+.ep-config-status-icon { flex: 0 0 auto; margin-top: 1px; }
+.ep-config-actions { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.ep-config-actions .ep-btn { height: 36px; padding: 0 16px; font-size: 12.5px; }
+.ep-config-actions .ep-btn-primary { color: var(--dsw-alias-label-on-color); }
+.ep-config .ep-pref-warning-link { color: var(--ep-accent); }
+.ep-config-unavailable {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 18px 26px 22px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.ep-skeleton-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, .8fr) minmax(150px, 1.25fr);
+  align-items: center;
+  gap: 10px;
+  padding: 11px 10px;
+}
+.ep-skeleton {
+  height: 12px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-skeleton) 150%, transparent);
+  animation: ep-pulse 1.4s ease-in-out infinite;
+}
+@keyframes ep-pulse { 0%, 100% { opacity: .5; } 50% { opacity: .9; } }
+.ep-spin { animation: ep-rotate .8s linear infinite; }
+@keyframes ep-rotate { to { transform: rotate(360deg); } }
+
+@media (max-width: 760px) {
+  .ep-config-body { grid-template-columns: minmax(0, 1fr); }
+  .ep-config-col + .ep-config-col { border-left: none; border-top: 1px solid var(--ep-hairline); }
+}
+@media (max-width: 560px) {
+  .ep-head { padding: 17px 16px 12px; }
+  .ep-title { font-size: 20px; }
+  .ep-nav { display: flex; margin: 0 14px 2px; overflow-x: auto; scrollbar-width: none; }
+  .ep-nav::-webkit-scrollbar { display: none; }
+  .ep-tab { flex: 0 0 auto; padding: 0 12px; }
+  .ep-content { max-height: min(54vh, 430px); padding: 13px 14px 15px; }
+  .ep-add-fields { grid-template-columns: minmax(0, 1fr) auto; }
+  .ep-add-fields .ep-input-path { grid-column: 1 / -1; grid-row: 2; }
+  .ep-footer { padding: 11px 16px 13px; }
+  .ep-footer > .ep-footer-hint:last-child { display: none; }
+  .ep-config-head, .ep-config-col, .ep-config-foot { padding-left: 16px; padding-right: 16px; }
+  .ep-pref-row { grid-template-columns: 28px minmax(0, 1fr); }
+  .ep-pref-select { grid-column: 2; }
+  .ep-pref-warning { grid-column: 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ep-panel, .ep-skeleton, .ep-spin { animation: none; }
+  .ep-trigger-chevron, .ep-trigger, .ep-btn, .ep-switch-track, .ep-switch-thumb, .ep-mini-track, .ep-mini-thumb, .ep-radio, .ep-radio-dot { transition: none; }
+}
+
+/* ── Plugin settings page — plain, compact, native-looking form ─────── */
+.ep-config {
+  margin: 4px 0 22px;
+  overflow: visible;
+  border: none;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.ep-config-head {
+  display: block;
+  padding: 18px 0 12px;
+  background: transparent;
+}
+.ep-config-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -.012em;
+  line-height: 1.4;
+}
+.ep-config-desc {
+  max-width: none;
+  margin: 4px 0 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 450;
+  line-height: 1.65;
+}
+.ep-config-desc .ep-kbd {
+  height: 18px;
+  margin: 0 2px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
+  font-size: 10px;
+  vertical-align: 1px;
+}
+.ep-config-body { display: block; border-top: 1px solid var(--dsw-alias-border-l1); }
+.ep-config-col { padding: 14px 0 8px; }
+.ep-config-col + .ep-config-col {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-left: none;
+}
+.ep-config-col-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.ep-col-title { font-size: 12.5px; font-weight: 650; letter-spacing: 0; }
+.ep-col-note { margin-left: auto; font-size: 11px; font-weight: 450; color: var(--dsw-alias-label-secondary); }
+.ep-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(140px, 220px));
+  gap: 4px 24px;
+  align-items: center;
+}
+.ep-config .ep-pref-toggle,
+.ep-config .ep-pref-toggle:hover:not(:disabled),
+.ep-config .ep-pref-toggle[data-on="true"],
+.ep-config .ep-pref-toggle[data-on="false"] {
+  height: 32px;
+  padding: 0;
+  gap: 7px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+.ep-config .ep-pref-toggle { color: var(--dsw-alias-label-secondary); }
+.ep-config .ep-pref-toggle[data-on="true"] { color: var(--dsw-alias-label-primary); }
+.ep-config .ep-pref-toggle:hover:not(:disabled) { color: var(--dsw-alias-label-primary); }
+.ep-config .ep-pref-toggle:disabled { opacity: .55; }
+.ep-pref-toggle-label { flex: 1; min-width: 0; }
+.ep-mini-track {
+  width: 32px;
+  height: 18px;
+  padding: 2px;
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 28%, transparent);
+  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 10%, transparent);
+}
+.ep-mini-thumb {
+  width: 14px;
+  height: 14px;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 26%, transparent);
+}
+.ep-config .ep-pref-toggle[data-on="true"] .ep-mini-track { background: var(--ep-accent); }
+.ep-config .ep-pref-toggle[data-on="true"] .ep-mini-thumb { transform: translateX(14px); }
+.ep-config .ep-col-caption {
+  margin: 7px 0 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.ep-config .ep-pref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ep-config .ep-pref-row,
+.ep-config .ep-pref-row:hover,
+.ep-config .ep-pref-row[data-unknown="true"] {
+  display: grid;
+  grid-template-columns: 22px minmax(180px, 1fr) minmax(220px, 310px);
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  padding: 6px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ep-config .ep-pref-row .ep-glyph-tile { width: 20px; height: 20px; }
+.ep-config .ep-pref-info { gap: 1px; }
+.ep-config .ep-pref-name { font-size: 12.5px; font-weight: 570; letter-spacing: 0; }
+.ep-config .ep-pref-path { font-size: 11px; }
+.ep-config .ep-select {
+  height: 30px;
+  padding: 0 26px 0 9px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 500;
+}
+.ep-config .ep-select:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 22%, transparent);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.ep-config .ep-select:focus {
+  border-color: var(--ep-accent);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ep-accent) 18%, transparent);
+}
+.ep-config .ep-select-chevron { right: 8px; }
+.ep-config .ep-pref-warning { grid-column: 2 / -1; margin-top: -2px; font-size: 11px; }
+.ep-config .ep-pref-empty {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.ep-config .ep-notice { border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+.ep-config .ep-config-foot {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 12px 0 14px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  background: transparent;
+}
+.ep-config .ep-config-foot-copy { gap: 2px; }
+.ep-config .ep-config-foot-note { font-size: 11px; line-height: 1.5; }
+.ep-config .ep-config-status { font-size: 11.5px; font-weight: 550; }
+.ep-config .ep-config-actions { gap: 8px; }
+.ep-config .ep-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ep-config .ep-btn:hover:not(:disabled) {
+  border-color: var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-interactive-bg-hover);
+  box-shadow: none;
+  color: var(--dsw-alias-label-primary);
+}
+.ep-config .ep-btn:active:not(:disabled) { transform: none; }
+.ep-config .ep-btn-primary {
+  border-color: var(--ep-accent);
+  background: var(--ep-accent);
+  box-shadow: none;
+  color: var(--dsw-alias-label-on-color);
+  font-weight: 560;
+}
+.ep-config .ep-btn-primary:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ep-accent) 85%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--ep-accent) 85%, var(--dsw-alias-label-primary));
+  box-shadow: none;
+  color: var(--dsw-alias-label-on-color);
+}
+.ep-config .ep-btn-primary:disabled { opacity: .45; }
+.ep-config .ep-config-unavailable { padding: 0 0 12px; font-size: 12px; }
+.ep-config .ep-skeleton-row { padding: 7px 0; grid-template-columns: 22px minmax(180px, 1fr) minmax(220px, 310px); gap: 12px; }
+@media (max-width: 760px) {
+  .ep-toggle-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 18px; }
+  .ep-config .ep-pref-row,
+  .ep-config .ep-skeleton-row { grid-template-columns: 22px minmax(140px, 1fr) minmax(180px, 260px); }
+}
+@media (max-width: 560px) {
+  .ep-config-head { padding: 16px 0 10px; }
+  .ep-toggle-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
+  .ep-config .ep-pref-row,
+  .ep-config .ep-skeleton-row { grid-template-columns: 22px minmax(0, 1fr); gap: 6px 10px; }
+  .ep-config .ep-pref-select,
+  .ep-config .ep-pref-row > .ep-skeleton:last-of-type { grid-column: 2; }
+  .ep-config .ep-pref-warning { grid-column: 2; }
+  .ep-config .ep-config-foot { padding: 12px 0 14px; }
+}
+
+/* ── True translucent glass for the session workbench ───────────────── */
+.ep-panel {
+  --ep-glass-strong: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 50%, transparent);
+  --ep-glass-medium: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 24%, transparent);
+  --ep-edge: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 46%, var(--dsw-alias-label-primary) 10%);
+  border-color: var(--ep-edge);
+  background:
+    radial-gradient(120% 85% at 98% -14%, color-mix(in srgb, var(--ep-accent) 24%, transparent), transparent 56%),
+    radial-gradient(96% 50% at 12% -15%, color-mix(in srgb, var(--dsw-alias-bg-layer-1) 56%, transparent), transparent 64%),
+    radial-gradient(82% 68% at -10% 110%, color-mix(in srgb, var(--ep-accent) 17%, transparent), transparent 58%),
+    radial-gradient(64% 52% at 44% 116%, color-mix(in srgb, var(--ep-accent) 10%, var(--dsw-alias-bg-layer-1) 16%, transparent), transparent 60%),
+    linear-gradient(145deg, color-mix(in srgb, var(--ep-accent) 7%, var(--ep-glass-strong)), color-mix(in srgb, var(--ep-accent) 3%, var(--ep-glass-medium)));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 88%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 26%, transparent),
+    inset 0 0 28px color-mix(in srgb, var(--dsw-alias-bg-layer-1) 18%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent),
+    0 34px 80px -20px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 48%, transparent),
+    0 10px 28px -10px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 24%, transparent);
+  backdrop-filter: blur(28px) saturate(210%) brightness(1.07) contrast(1.03);
+  -webkit-backdrop-filter: blur(28px) saturate(210%) brightness(1.07) contrast(1.03);
+}
+.ep-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from 128deg at 50% 50%,
+    color-mix(in srgb, var(--dsw-alias-bg-layer-1) 88%, transparent),
+    transparent 22%,
+    color-mix(in srgb, var(--ep-accent) 32%, transparent) 46%,
+    transparent 62%,
+    color-mix(in srgb, var(--dsw-alias-bg-layer-1) 64%, transparent) 82%,
+    transparent
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.ep-panel > * { position: relative; z-index: 1; }
+.ep-panel .ep-btn { background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 36%, transparent); }
+.ep-panel .ep-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 58%, transparent); }
+.ep-panel .ep-btn-primary,
+.ep-panel .ep-btn-primary:hover:not(:disabled) { background: linear-gradient(180deg, color-mix(in srgb, var(--ep-accent) 86%, var(--dsw-alias-bg-layer-1)), var(--ep-accent)); }
+.ep-panel .ep-nav {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 4.5%, transparent);
+  box-shadow:
+    inset 0 1px 2px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 10%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-bg-layer-1) 20%, transparent);
+}
+.ep-panel .ep-tab[aria-selected="true"] {
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 64%, transparent);
+  box-shadow:
+    0 2px 8px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 14%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 84%, transparent);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+}
+.ep-panel .ep-list {
+  border-color: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 34%, var(--dsw-alias-label-primary) 9%);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 18%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 40%, transparent),
+    inset 0 0 16px color-mix(in srgb, var(--dsw-alias-bg-layer-1) 12%, transparent);
+  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+}
+.ep-panel .ep-option:hover { background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 34%, transparent); }
+.ep-panel .ep-option[data-current="true"] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ep-accent) 23%, transparent), color-mix(in srgb, var(--ep-accent) 14%, transparent));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-bg-layer-1) 52%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--ep-accent) 28%, transparent),
+    0 4px 14px -5px color-mix(in srgb, var(--ep-accent) 42%, transparent);
+  backdrop-filter: blur(10px) saturate(160%);
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+}
+.ep-panel .ep-input {
+  border-color: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 36%, var(--dsw-alias-label-primary) 13%);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 34%, transparent);
+  box-shadow:
+    inset 0 1px 2px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 7%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-bg-layer-1) 22%, transparent);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+}
+.ep-panel .ep-input::placeholder { color: color-mix(in srgb, var(--dsw-alias-label-secondary) 88%, transparent); opacity: 1; }
+.ep-panel .ep-input:focus {
+  border-color: color-mix(in srgb, var(--ep-accent) 70%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 58%, transparent);
+  box-shadow:
+    0 0 0 3.5px color-mix(in srgb, var(--ep-accent) 22%, transparent),
+    inset 0 1px 2px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 5%, transparent);
+}
+.ep-panel .ep-option-remove:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 15%, transparent); }
+
+/* ── Tint chooser in the plain settings form ────────────────────────── */
+.ep-tint-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.ep-tint-swatches { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 2px; }
+.ep-config .ep-tint-chip {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--ep-chip);
+  box-shadow:
+    inset 0 1px 1px color-mix(in srgb, var(--dsw-alias-bg-layer-1) 40%, transparent),
+    0 1px 3px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 20%, transparent);
+  color: var(--dsw-alias-label-on-color);
+  cursor: pointer;
+  transition: transform .16s ease, box-shadow .16s ease, opacity .16s ease;
+}
+.ep-config .ep-tint-chip:hover:not(:disabled) { transform: scale(1.1); }
+.ep-config .ep-tint-chip[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--dsw-alias-bg-layer-1),
+    0 0 0 4px var(--ep-chip),
+    inset 0 1px 1px color-mix(in srgb, var(--dsw-alias-bg-layer-1) 40%, transparent);
+}
+.ep-config .ep-tint-chip:disabled { opacity: .5; cursor: default; }
+.ep-tint-chip svg { filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--dsw-alias-bg-mask-3) 36%, transparent)); }
+.ep-tint-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .16s ease;
+}
+.ep-tint-custom:hover { color: var(--dsw-alias-label-primary); }
+.ep-color-input {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.ep-color-input::-webkit-color-swatch-wrapper { padding: 0; }
+.ep-color-input::-webkit-color-swatch { border: none; border-radius: 50%; }
+.ep-color-input::-moz-color-swatch { border: none; border-radius: 50%; }
+.ep-color-input:disabled { opacity: .5; cursor: default; }
+.ep-color-input:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
+`
 
     /** Brand glyphs (Simple Icons path data), bundled so the page needs no network. */
     const ICON_PATHS = {
@@ -387,13 +1404,49 @@ window.__ModuleLoader__.load({
     }
     const ICON_COLORS = { python: '#3776AB', node: '#5FA04E', c: '#659AD2', cpp: '#00599C', java: '#ED8B00', gdb: '#A42E12' }
 
+    /** Small interface glyphs; stroke follows the active theme label color. */
+    const GLYPHS = {
+      chevron: ['M6 9l6 6 6-6'],
+      close: ['M6 6l12 12', 'M18 6L6 18'],
+      reset: ['M3.5 12a8.5 8.5 0 1 0 2.6-6.1', 'M3.5 4.5V9h4.5'],
+      plus: ['M12 5v14', 'M5 12h14'],
+      trash: ['M4 7h16', 'M9 7V4.5h6V7', 'M6.5 7l.8 12.5h9.4l.8-12.5', 'M10 11v5', 'M14 11v5'],
+      check: ['M5 12.5l4.5 4.5L19 7.5'],
+      info: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 11v5', 'M12 7.5h.01'],
+      warning: ['M12 3.5L2.8 19.5h18.4L12 3.5z', 'M12 9.5v4.5', 'M12 17h.01'],
+      spinner: ['M20 12a8 8 0 1 1-8-8'],
+    }
+
+    function Glyph({ name, size = 14, className }) {
+      const paths = GLYPHS[name]
+      if (paths === undefined) return null
+      const strokeWidth = name === 'spinner' ? 2 : 1.8
+      return h(
+        'svg',
+        {
+          viewBox: '0 0 24 24',
+          width: size,
+          height: size,
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': 'true',
+          focusable: 'false',
+          className,
+        },
+        paths.map((d, index) => h('path', { key: index, d })),
+      )
+    }
+
     /** One brand glyph, sized for the composer row and the panel labels. */
-    function Icon({ kind }) {
+    function Icon({ kind, size = 14 }) {
       if (ICON_PATHS[kind] === undefined) return null
       return h(
         'span',
-        { className: 'env-picker-icon', 'aria-hidden': 'true' },
-        h('svg', { viewBox: '0 0 24 24', width: '13', height: '13', fill: ICON_COLORS[kind] },
+        { className: 'ep-icon', 'aria-hidden': 'true' },
+        h('svg', { viewBox: '0 0 24 24', width: size, height: size, fill: ICON_COLORS[kind] },
           h('path', { d: ICON_PATHS[kind] })),
       )
     }
@@ -410,119 +1463,151 @@ window.__ModuleLoader__.load({
       return cut.length > 16 ? `${cut.slice(0, 15)}…` : cut
     }
 
-    /** Brand glyph key per group kind. */
-    const ICON_KIND = { python: 'python', node: 'node', c: 'c', cpp: 'cpp', java: 'java', gdb: 'gdb' }
-
-    /** One language tab in the manager header. */
-    function Tab({ group, active, onSelect }) {
+    /** One language tab in the workbench navigation rail. */
+    function Tab({ group, active, disabled, onSelect }) {
+      const current = group.current
       return h(
         'button',
         {
           type: 'button',
-          className: 'env-picker-tab',
-          'data-active': active ? 'true' : 'false',
+          role: 'tab',
+          id: `ep-tab-${group.kind}`,
+          className: 'ep-tab',
+          'aria-selected': active ? 'true' : 'false',
+          'aria-controls': `ep-panel-${group.kind}`,
+          tabIndex: active ? 0 : -1,
           'data-off': group.enabled ? 'false' : 'true',
-          title: group.enabled ? group.label : `${group.label}（已关闭）`,
-          onClick: () => { onSelect(group.kind) },
+          title: group.enabled ? `${group.label}：${current === null ? '未选择环境' : current.label}` : `${group.label}（当前已关闭）`,
+          onClick: () => { if (!disabled) onSelect(group.kind) },
+          disabled,
         },
-        h(Icon, { kind: ICON_KIND[group.kind] ?? group.kind }),
-        h('span', { className: 'env-picker-tab-label' }, group.label),
+        h(
+          'span',
+          { className: 'ep-tab-copy' },
+          h('span', { className: 'ep-tab-label' }, group.label),
+          h(
+            'span',
+            { className: 'ep-tab-value' },
+            group.enabled ? (current === null ? '未选择环境' : shortLabel(current)) : '已关闭',
+          ),
+        ),
+        h('span', { className: 'ep-tab-dot' }),
       )
     }
 
-    /** One environment row: click to select, the × removes (custom) or hides (detected). */
-    function EnvRow({ group, option, onSelect, onRemove }) {
+    /** One environment row: click to select, the trailing button removes or hides it. */
+    function EnvRow({ group, option, disabled, onSelect, onRemove }) {
       const current = group.current !== null && group.current !== undefined && group.current.id === option.id
       const pathText = pathTextOf(option)
+      const removeTitle = option.kind === 'custom' ? '删除这个自定义环境' : '隐藏这个自动检测环境'
       return h(
         'div',
-        { className: 'env-picker-item', 'data-current': current ? 'true' : 'false' },
+        { className: 'ep-option', 'data-current': current ? 'true' : 'false' },
         h(
           'button',
           {
             type: 'button',
-            className: 'env-picker-item-main',
+            role: 'radio',
+            className: 'ep-option-main',
+            'aria-checked': current ? 'true' : 'false',
             title: `选择 ${option.label}\n${pathText}`,
+            disabled,
             onClick: () => { onSelect(option.id) },
           },
-          h('span', { className: 'env-picker-radio', 'aria-hidden': 'true' }, current ? '●' : '○'),
+          h('span', { className: 'ep-radio', 'aria-hidden': 'true' }, h('span', { className: 'ep-radio-dot' })),
           h(
             'span',
-            { className: 'env-picker-item-text' },
+            { className: 'ep-option-text' },
             h(
               'span',
-              { className: 'env-picker-item-label' },
-              option.label,
-              option.kind === 'custom' ? h('span', { className: 'env-picker-tag' }, '自定义') : null,
+              { className: 'ep-option-label-row' },
+              h('span', { className: 'ep-option-label' }, option.label),
+              option.kind === 'custom' ? h('span', { className: 'ep-tag' }, '自定义') : null,
             ),
-            h('span', { className: 'env-picker-item-path', title: pathText }, pathText),
+            h('span', { className: 'ep-option-path', title: pathText }, pathText),
           ),
         ),
         h(
           'button',
           {
             type: 'button',
-            className: 'env-picker-item-remove',
-            title: option.kind === 'custom' ? '删除这个自定义环境' : '隐藏这个环境',
-            'aria-label': `移除 ${option.label}`,
+            className: 'ep-option-remove',
+            title: removeTitle,
+            'aria-label': `${option.kind === 'custom' ? '删除' : '隐藏'} ${option.label}`,
+            disabled,
             onClick: () => { onRemove(option.id) },
           },
-          '×',
+          h(Glyph, { name: 'trash', size: 14 }),
         ),
       )
     }
 
     /** Inline form that adds a custom environment (name + executable path). */
-    function AddForm({ onAdd }) {
+    function AddForm({ disabled, onAdd }) {
       const [label, setLabel] = React.useState('')
       const [path, setPath] = React.useState('')
-      const ready = label.trim().length > 0 && path.trim().length > 0
-      const submit = () => {
+      const ready = label.trim().length > 0 && path.trim().length > 0 && !disabled
+      const submit = async () => {
         if (!ready) return
-        onAdd(label.trim(), path.trim())
-        setLabel('')
-        setPath('')
+        const accepted = await onAdd(label.trim(), path.trim())
+        if (accepted) {
+          setLabel('')
+          setPath('')
+        }
       }
       return h(
-        'div',
-        { className: 'env-picker-add' },
-        h('input', {
-          className: 'env-picker-input',
-          placeholder: '名称',
-          value: label,
-          onChange: event => { setLabel(event.target.value) },
-        }),
-        h('input', {
-          className: 'env-picker-input env-picker-input-path',
-          placeholder: '可执行文件路径，如 D:\\Python311\\python.exe',
-          value: path,
-          onChange: event => { setPath(event.target.value) },
-          onKeyDown: event => {
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              submit()
-            }
+        'form',
+        {
+          className: 'ep-add',
+          onSubmit: (event) => {
+            event.preventDefault()
+            void submit()
           },
-        }),
-        h(
-          'button',
-          {
-            type: 'button',
-            className: 'env-picker-add-button',
-            disabled: !ready,
-            title: '添加环境',
-            onClick: submit,
-          },
-          '+ 添加',
+        },
+        h('span', { className: 'ep-add-title' }, '添加自定义环境'),
+        h('div', { className: 'ep-add-fields' },
+          h('input', {
+            className: 'ep-input',
+            'aria-label': '自定义环境名称',
+            name: 'env-picker-label',
+            autoComplete: 'off',
+            spellCheck: false,
+            placeholder: '名称，例如 项目 A',
+            value: label,
+            disabled,
+            onChange: event => { setLabel(event.target.value) },
+          }),
+          h('input', {
+            className: 'ep-input ep-mono ep-input-path',
+            'aria-label': '可执行文件路径',
+            name: 'env-picker-path',
+            autoComplete: 'off',
+            spellCheck: false,
+            placeholder: '可执行文件路径，如 D:\\Python311\\python.exe',
+            value: path,
+            disabled,
+            onChange: event => { setPath(event.target.value) },
+          }),
+          h(
+            'button',
+            {
+              type: 'submit',
+              className: 'ep-btn ep-btn-primary ep-add-button',
+              disabled: !ready,
+              title: ready ? '添加环境并在本会话选中' : '先填写名称和可执行文件路径',
+            },
+            h(Glyph, { name: 'plus', size: 13 }),
+            '添加',
+          ),
         ),
       )
     }
 
     /**
      * Composer trigger: the enabled groups' current environments at a glance.
-     * @param props - slot props plus a projection refresh hook.
+     * @param props - slot props plus a projection refresh hook and config form.
      */
-    function Trigger({ useProjection, sessionId, refresh }) {
+    function Trigger({ useProjection, sessionId, refresh, configForm }) {
       const env = useProjection('envPicker')
       const open = usePanelOpen()
       const missing = env === undefined
@@ -540,26 +1625,30 @@ window.__ModuleLoader__.load({
         refresh(sessionId)
         return () => { cancelled = true; clearInterval(timer) }
       }, [missing, sessionId])
+      React.useEffect(() => {
+        if (configForm === undefined) return undefined
+        // Config defaults are applied on the Host when the projection is read.
+        // Refresh on mount and whenever the saved config changes, since a save
+        // from the Plugins page has no session event of its own.
+        refresh(sessionId)
+        return configForm.subscribe(() => { refresh(sessionId) })
+      }, [configForm, sessionId])
       if (env === undefined) {
         // Keep the entry visible so the panel (and its retry) stays reachable.
         return h(
           'button',
           {
             type: 'button',
-            className: 'env-picker-trigger',
+            className: 'ep-trigger',
             title: '运行环境（正在加载）',
             'aria-label': '运行环境（正在加载）',
             'aria-expanded': open ? 'true' : 'false',
+            'aria-haspopup': 'dialog',
+            ref: (el) => { if (el !== null) panel.triggerEl = el },
             onClick: () => { setOpen(!panel.open) },
           },
-          h(Icon, { kind: 'python' }),
-          h(Icon, { kind: 'node' }),
-          h(Icon, { kind: 'c' }),
-          h(Icon, { kind: 'cpp' }),
-          h(Icon, { kind: 'java' }),
-          h(Icon, { kind: 'gdb' }),
-          h('span', { className: 'env-picker-value' }, '环境'),
-          h('span', { className: 'env-picker-chevron' }, open ? '▴' : '▾'),
+          h('span', { className: 'ep-trigger-empty' }, '环境'),
+          h('span', { className: 'ep-trigger-chevron' }, h(Glyph, { name: 'chevron', size: 12 })),
         )
       }
       const groups = env.groups.filter(group => group.enabled)
@@ -575,54 +1664,84 @@ window.__ModuleLoader__.load({
           && next.current !== null && group.current !== null && next.current.label === group.current.label
         segments.push({
           key: group.kind,
-          kinds: sharedToolchain ? ['c', 'cpp'] : [ICON_KIND[group.kind] ?? group.kind],
-          label: group.current === null ? '—' : shortLabel(group.current),
+          kinds: sharedToolchain ? ['c', 'cpp'] : [group.kind],
+          label: group.current === null ? '未选择' : shortLabel(group.current),
         })
         index += sharedToolchain ? 2 : 1
       }
       const parts = []
       for (let position = 0; position < segments.length; position++) {
         const segment = segments[position]
-        if (position > 0) parts.push(h('span', { key: `sep-${segment.key}`, className: 'env-picker-sep' }, '·'))
-        for (const kind of segment.kinds) parts.push(h(Icon, { key: `icon-${segment.key}-${kind}`, kind }))
-        parts.push(h('span', { key: `value-${segment.key}`, className: 'env-picker-value' }, segment.label))
+        if (position > 0) parts.push(h('span', { key: `sep-${segment.key}`, className: 'ep-trigger-sep', 'aria-hidden': 'true' }))
+        parts.push(h(
+          'span',
+          { key: segment.key, className: 'ep-trigger-segment' },
+          h('span', { className: 'ep-trigger-icons' }, segment.kinds.map(kind => h(Icon, { key: kind, kind, size: 13 }))),
+          h('span', { className: 'ep-trigger-value' }, segment.label),
+        ))
       }
+      const summaryLabel = groups.length === 0 ? '未启用任何运行环境' : `运行环境：${label}`
       return h(
         'button',
         {
           type: 'button',
-          className: 'env-picker-trigger',
-          title: groups.length === 0 ? '没有启用的运行环境' : `${label}\n点击管理运行环境`,
-          'aria-label': `运行环境：${label}`,
+          className: 'ep-trigger',
+          title: groups.length === 0 ? '没有启用的运行环境，点击配置' : `${label}\n点击管理运行环境`,
+          'aria-label': summaryLabel,
           'aria-expanded': open ? 'true' : 'false',
+          'aria-haspopup': 'dialog',
+          style: { '--ep-tint': normalizeTint(env.tintColor) },
+          ref: (el) => { if (el !== null) panel.triggerEl = el },
           onClick: () => { setOpen(!panel.open) },
         },
-        ...parts,
-        h('span', { className: 'env-picker-chevron' }, open ? '▴' : '▾'),
+        groups.length === 0
+          ? h('span', { className: 'ep-trigger-empty' }, '运行环境')
+          : parts,
+        h('span', { className: 'ep-trigger-chevron' }, h(Glyph, { name: 'chevron', size: 12 })),
       )
     }
 
     /**
-     * Manager panel above the composer: one tab per language, the environment list
-     * with add/remove, and an enable switch per language. Every mutation runs the
-     * Host `/env` command, so the session log stays the only source of truth.
-     * @param props - slot props plus the host command bridge.
+     * Floating workbench above the composer. All mutations run `/env` on the
+     * Host so the session log remains the only source of truth.
      */
     function Panel({ useProjection, exec, sessionId, refresh }) {
       const env = useProjection('envPicker')
       const open = usePanelOpen()
       const [activeKind, setActiveKind] = React.useState(null)
       const [width, setWidth] = React.useState(null)
+      const [pending, setPending] = React.useState(false)
+      const [error, setError] = React.useState('')
+      const busyRef = React.useRef(false)
       const slotRef = React.useRef(null)
+      const listRef = React.useRef(null)
+      const closePanel = React.useCallback((returnFocus) => {
+        setOpen(false)
+        if (returnFocus) {
+          const trigger = panel.triggerEl
+          if (trigger !== null && typeof trigger.focus === 'function') {
+            setTimeout(() => { trigger.focus() }, 0)
+          }
+        }
+      }, [])
       React.useLayoutEffect(() => {
         if (!open) {
           setWidth(null)
           return undefined
         }
         const measure = () => {
-          const editor = document.querySelector('[contenteditable="true"], textarea')
-          if (editor === null) return
-          setWidth(Math.round(editor.getBoundingClientRect().width * 0.7))
+          const editors = document.querySelectorAll('[contenteditable="true"], textarea')
+          let editorWidth = 0
+          for (const editor of editors) {
+            const rect = editor.getBoundingClientRect()
+            if (rect.width > 0) {
+              editorWidth = rect.width
+              break
+            }
+          }
+          if (editorWidth === 0) return
+          const preferred = Math.round(editorWidth * 0.72)
+          setWidth(Math.max(304, Math.min(720, preferred, window.innerWidth - 24)))
         }
         measure()
         window.addEventListener('resize', measure)
@@ -630,17 +1749,21 @@ window.__ModuleLoader__.load({
       }, [open])
       React.useEffect(() => {
         if (!open) return undefined
+        setError('')
         // A floating panel closes on an outside click or Escape, like a popover.
         const onDown = (event) => {
           const target = event.target
           if (!(target !== null && typeof target === 'object' && 'nodeType' in target)) return
           if (slotRef.current !== null && slotRef.current.contains(target)) return
-          const trigger = document.querySelector('.env-picker-trigger')
+          const trigger = panel.triggerEl
           if (trigger !== null && trigger.contains(target)) return
-          setOpen(false)
+          closePanel(false)
         }
         const onKey = (event) => {
-          if (event.key === 'Escape') setOpen(false)
+          if (event.key === 'Escape') {
+            event.stopPropagation()
+            closePanel(true)
+          }
         }
         document.addEventListener('mousedown', onDown, true)
         document.addEventListener('keydown', onKey, true)
@@ -648,159 +1771,786 @@ window.__ModuleLoader__.load({
           document.removeEventListener('mousedown', onDown, true)
           document.removeEventListener('keydown', onKey, true)
         }
-      }, [open])
+      }, [open, closePanel])
+      const run = React.useCallback(async (line) => {
+        if (busyRef.current) return false
+        busyRef.current = true
+        setPending(true)
+        setError('')
+        try {
+          const result = await Promise.resolve(exec(sessionId, line))
+          if (result !== null && typeof result === 'object') {
+            if (result.kind === 'error' || result.ok === false) {
+              const message = typeof result.text === 'string' && result.text.length > 0
+                ? result.text
+                : (typeof result.error?.message === 'string' && result.error.message.length > 0 ? result.error.message : '操作未完成，请重试。')
+              setError(message)
+              return false
+            }
+          }
+          return true
+        } catch (failure) {
+          const message = failure instanceof Error && failure.message.length > 0 ? failure.message : String(failure)
+          setError(`操作失败：${message}`)
+          return false
+        } finally {
+          busyRef.current = false
+          setPending(false)
+        }
+      }, [exec, sessionId])
+      React.useEffect(() => {
+        if (!open || env === undefined) return
+        const list = listRef.current
+        if (list === null) return
+        const row = list.querySelector('.ep-option[data-current="true"]')
+        if (row === null) return
+        for (let parent = list; parent !== null && parent !== document.body; parent = parent.parentElement) {
+          const style = window.getComputedStyle(parent)
+          if (!/(auto|scroll)/.test(style.overflowY) || parent.scrollHeight <= parent.clientHeight + 1) continue
+          const box = parent.getBoundingClientRect()
+          const rect = row.getBoundingClientRect()
+          if (rect.top < box.top) parent.scrollTop -= box.top - rect.top + 6
+          else if (rect.bottom > box.bottom) parent.scrollTop += rect.bottom - box.bottom + 6
+        }
+      }, [open, env, activeKind])
       if (!open) return null
       if (env === undefined) {
         // The projection has not arrived: keep the panel reachable and offer a retry.
         return h(
           'div',
-          { className: 'env-picker-slot', ref: slotRef },
+          { className: 'ep-slot', ref: slotRef },
           h(
             'div',
             {
-              className: 'env-picker-panel',
-              role: 'group',
+              className: 'ep-panel',
+              role: 'dialog',
               'aria-label': '选择本会话的运行环境',
+              'aria-busy': 'false',
               style: width === null ? undefined : { width },
             },
             h(
               'div',
-              { className: 'env-picker-head' },
-              h('span', { className: 'env-picker-title' }, '本会话运行环境'),
+              { className: 'ep-head' },
+              h(
+                'div',
+                { className: 'ep-heading' },
+                h('div', { className: 'ep-eyebrow' }, h('span', { className: 'ep-live-dot' }), 'SESSION RUNTIME'),
+                h('h2', { className: 'ep-title' }, '本会话运行环境'),
+              ),
               h(
                 'span',
-                { className: 'env-picker-head-actions' },
-                h('button', { type: 'button', className: 'env-picker-action', onClick: () => refresh(sessionId) }, '重试'),
+                { className: 'ep-head-actions' },
+                h('button', { type: 'button', className: 'ep-btn', onClick: () => { refresh(sessionId) } }, '重试'),
                 h(
                   'button',
                   {
                     type: 'button',
-                    className: 'env-picker-close',
-                    title: '收起',
+                    className: 'ep-btn ep-btn-icon',
+                    title: '收起 (Esc)',
                     'aria-label': '收起环境选择',
-                    onClick: () => { setOpen(false) },
+                    onClick: () => { closePanel(true) },
                   },
-                  '×',
+                  h(Glyph, { name: 'close', size: 14 }),
                 ),
               ),
             ),
-            h('span', { className: 'env-picker-hint' }, '环境投影尚未到达；点「重试」重新拉取，或直接使用 /env 命令。'),
+            h(
+              'div',
+              { className: 'ep-loading' },
+              h('span', { className: 'ep-loading-title' }, '正在读取本会话环境'),
+              h('span', null, '环境投影尚未到达。点「重试」重新拉取，或直接使用 /env 命令。'),
+            ),
           ),
         )
       }
       const groups = env.groups
       const active = groups.find(group => group.kind === activeKind) ?? groups[0]
-      const run = (line) => {
-        void Promise.resolve(exec(sessionId, line)).catch(() => undefined)
-      }
+      const enabledCount = groups.filter(group => group.enabled).length
       const options = active.options
+      const hiddenCount = active.hiddenCount
       return h(
         'div',
-        { className: 'env-picker-slot', ref: slotRef },
+        { className: 'ep-slot', ref: slotRef },
         h(
           'div',
           {
-            className: 'env-picker-panel',
-            role: 'group',
+            className: 'ep-panel',
+            role: 'dialog',
             'aria-label': '选择本会话的运行环境',
-            style: width === null ? undefined : { width },
+            'aria-busy': pending ? 'true' : 'false',
+            style: { ...(width === null ? {} : { width }), '--ep-tint': normalizeTint(env.tintColor) },
           },
           h(
-            'div',
-            { className: 'env-picker-head' },
-            h('span', { className: 'env-picker-title' }, '本会话运行环境'),
+            'header',
+            { className: 'ep-head' },
             h(
-              'span',
-              { className: 'env-picker-head-actions' },
+              'div',
+              { className: 'ep-heading' },
+              h('div', { className: 'ep-eyebrow' }, h('span', { className: 'ep-live-dot' }), 'SESSION RUNTIME'),
+              h('h2', { className: 'ep-title' }, '本会话运行环境'),
+              h('p', { className: 'ep-subtitle' }, `${enabledCount} / ${groups.length} 类已启用 · 改动只作用于当前会话`),
+            ),
+            h(
+              'div',
+              { className: 'ep-head-actions' },
               h(
                 'button',
                 {
                   type: 'button',
-                  className: 'env-picker-action',
-                  title: '恢复默认选择并重新开启所有语言',
-                  onClick: () => { run('/env reset') },
+                  className: 'ep-btn',
+                  disabled: pending,
+                  title: '恢复新会话的默认值（保留自定义环境）',
+                  onClick: () => { void run('/env reset') },
                 },
+                h(Glyph, { name: 'reset', size: 12 }),
                 '重置',
               ),
               h(
                 'button',
                 {
                   type: 'button',
-                  className: 'env-picker-close',
-                  title: '收起',
+                  className: 'ep-btn ep-btn-icon',
+                  title: '收起 (Esc)',
                   'aria-label': '收起环境选择',
-                  onClick: () => { setOpen(false) },
+                  onClick: () => { closePanel(true) },
                 },
-                '×',
+                h(Glyph, { name: 'close', size: 14 }),
               ),
             ),
           ),
           h(
             'div',
-            { className: 'env-picker-tabs', role: 'tablist' },
-            groups.map(group => h(Tab, {
-              key: group.kind,
-              group,
-              active: group.kind === active.kind,
-              onSelect: setActiveKind,
-            })),
-          ),
-          h(
-            'div',
-            { className: 'env-picker-manager' },
+            { className: 'ep-body' },
             h(
               'div',
-              { className: 'env-picker-toolbar' },
+              { className: 'ep-nav', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': '运行环境分类' },
+              groups.map(group => h(Tab, {
+                key: group.kind,
+                group,
+                active: group.kind === active.kind,
+                disabled: pending,
+                onSelect: setActiveKind,
+              })),
+            ),
+            h(
+              'section',
+              {
+                className: 'ep-content',
+                role: 'tabpanel',
+                id: `ep-panel-${active.kind}`,
+                'aria-labelledby': `ep-tab-${active.kind}`,
+              },
               h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'env-picker-toggle',
-                  'data-on': active.enabled ? 'true' : 'false',
-                  title: active.enabled ? `关闭 ${active.label}` : `开启 ${active.label}`,
-                  onClick: () => { run(`/env ${active.enabled ? 'disable' : 'enable'} ${active.kind}`) },
-                },
-                h('span', { className: 'env-picker-switch', 'aria-hidden': 'true' }),
-                active.enabled ? '已启用' : '已关闭',
+                'div',
+                { className: 'ep-detail-head' },
+                h(
+                  'div',
+                  { className: 'ep-detail-id' },
+                  h('span', { className: 'ep-glyph-tile' }, h(Icon, { kind: active.kind, size: 18 })),
+                  h(
+                    'div',
+                    { className: 'ep-detail-copy' },
+                    h('h3', { className: 'ep-detail-title' }, active.label),
+                    h(
+                      'p',
+                      { className: 'ep-detail-meta' },
+                      active.enabled
+                        ? `${options.length} 个可用环境${hiddenCount > 0 ? ` · 已隐藏 ${hiddenCount} 个` : ''}`
+                        : '当前已关闭，不参与提示词与 DSH_* 变量',
+                    ),
+                  ),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    role: 'switch',
+                    className: 'ep-switch',
+                    'aria-checked': active.enabled ? 'true' : 'false',
+                    'aria-label': `${active.enabled ? '关闭' : '开启'} ${active.label}`,
+                    disabled: pending,
+                    title: active.enabled ? `关闭 ${active.label}` : `开启 ${active.label}`,
+                    onClick: () => { void run(`/env ${active.enabled ? 'disable' : 'enable'} ${active.kind}`) },
+                  },
+                  h('span', { className: 'ep-switch-track', 'aria-hidden': 'true' }, h('span', { className: 'ep-switch-thumb' })),
+                  active.enabled ? '已启用' : '已关闭',
+                ),
               ),
-              active.hiddenCount > 0
+              error.length > 0
+                ? h(
+                  'div',
+                  { className: 'ep-notice', 'data-tone': 'error', role: 'alert' },
+                  h(Glyph, { name: 'warning', size: 14, className: 'ep-notice-icon' }),
+                  h('span', null, error),
+                )
+                : null,
+              active.enabled
+                ? null
+                : h(
+                  'div',
+                  { className: 'ep-notice' },
+                  h(Glyph, { name: 'info', size: 14, className: 'ep-notice-icon' }),
+                  h('span', null, `已关闭 ${active.label}：它不会出现在输入框按钮、提示词或 DSH_* 变量中。`),
+                ),
+              h(
+                'div',
+                { className: 'ep-list-head' },
+                h('span', { className: 'ep-section-label' }, `${active.label} 环境`),
+                h(
+                  'span',
+                  { className: 'ep-list-tools' },
+                  hiddenCount > 0
+                    ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'ep-btn',
+                        disabled: pending,
+                        title: '恢复被隐藏的自动检测环境',
+                        onClick: () => { void run(`/env show all ${active.kind}`) },
+                      },
+                      `恢复 ${hiddenCount} 项`,
+                    )
+                    : null,
+                  h('span', { className: 'ep-list-count' }, `${options.length} 项`),
+                ),
+              ),
+              options.length === 0
+                ? h(
+                  'div',
+                  { className: 'ep-empty' },
+                  h('span', { className: 'ep-empty-title' }, `没有可用的 ${active.label} 环境`),
+                  h('span', null, hiddenCount > 0
+                    ? '自动检测项已全部隐藏，可以点右上角「恢复」找回，或在下方添加一个。'
+                    : '在下方填写名称和路径即可手动添加一个。'),
+                )
+                : h(
+                  'div',
+                  { className: 'ep-list', role: 'radiogroup', 'aria-label': `${active.label} 环境`, ref: listRef },
+                  options.map(option => h(EnvRow, {
+                    key: option.id,
+                    group: active,
+                    option,
+                    disabled: pending,
+                    onSelect: id => { void run(`/env ${active.kind} ${id}`) },
+                    onRemove: id => { void run(`/env remove ${active.kind} ${id}`) },
+                  })),
+                ),
+              h(AddForm, {
+                key: active.kind,
+                disabled: pending,
+                onAdd: (label, path) => run(`/env add ${active.kind} "${label}" ${path}`),
+              }),
+            ),
+          ),
+          h(
+            'footer',
+            { className: 'ep-footer' },
+            h(
+              'span',
+              { className: 'ep-footer-hint' },
+              h('span', null, '改动写入本会话并注入每个请求'),
+              h('span', { className: 'ep-kbd' }, '/env'),
+              h('span', { className: 'ep-footer-note' }, '查看或调整'),
+            ),
+            h('span', { className: 'ep-footer-hint' }, h('span', null, '按'), h('span', { className: 'ep-kbd' }, 'Esc'), h('span', null, '收起')),
+          ),
+        ),
+      )
+    }
+
+    /* ---------------------------------------------------------------------
+     * Bundle detail page: default configuration for new sessions
+     * ------------------------------------------------------------------- */
+
+    /** Fetch the Host's detected environment catalog; returns reloadable state. */
+    function useCatalog() {
+      const [state, setState] = React.useState({ status: 'loading', groups: [], error: '' })
+      const [attempt, setAttempt] = React.useState(0)
+      React.useEffect(() => {
+        const controller = new AbortController()
+        let active = true
+        setState(current => ({ groups: current.groups, status: 'loading', error: '' }))
+        const url = new URL(CATALOG_ROUTE, document.baseURI).toString()
+        fetch(url, {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: { accept: 'application/json' },
+          cache: 'no-store',
+          signal: controller.signal,
+        }).then(async (response) => {
+          let payload
+          try { payload = await response.json() } catch { payload = undefined }
+          if (!response.ok || payload === undefined || payload === null || payload.ok !== true || !Array.isArray(payload.groups)) {
+            const message = typeof payload?.error?.message === 'string' ? payload.error.message : `HTTP ${response.status}`
+            throw new Error(message)
+          }
+          if (active) setState({ status: 'ready', groups: payload.groups, error: '' })
+        }).catch((failure) => {
+          if (!active || failure?.name === 'AbortError') return
+          const message = failure instanceof Error && failure.message.length > 0 ? failure.message : String(failure)
+          setState({ status: 'error', groups: [], error: message })
+        })
+        return () => { active = false; controller.abort() }
+      }, [attempt])
+      return { ...state, retry: () => setAttempt(value => value + 1) }
+    }
+
+    /** Subscribe to a shared Config form snapshot. */
+    function useConfigSnapshot(configForm) {
+      const [snapshot, setSnapshot] = React.useState(() => configForm.getSnapshot())
+      React.useEffect(() => {
+        setSnapshot(configForm.getSnapshot())
+        return configForm.subscribe(() => { setSnapshot(configForm.getSnapshot()) })
+      }, [configForm])
+      return snapshot
+    }
+
+    /** Replicate the Host's option lookup so saved values compare canonically. */
+    function matchingOption(options, wanted) {
+      const value = String(wanted ?? '').trim().toLowerCase()
+      if (value.length === 0) return undefined
+      return options.find(item => item.id.toLowerCase() === value)
+        ?? options.find(item => String(item.label).toLowerCase() === value)
+        ?? options.find(item => String(item.path).toLowerCase() === value)
+        ?? options.find(item => String(item.home ?? '').toLowerCase() === value)
+    }
+
+    /** Keep the tint a safe 6-digit hex color; anything else falls back to the default blue. */
+    function normalizeTint(value) {
+      const raw = typeof value === 'string' ? value.trim() : ''
+      if (/^#[0-9a-f]{6}$/i.test(raw)) return raw.toLowerCase()
+      if (/^#[0-9a-f]{3}$/i.test(raw)) {
+        return `#${raw.slice(1).split('').map(character => character + character).join('').toLowerCase()}`
+      }
+      return DEFAULT_TINT
+    }
+
+    /** Normalize config values for editing without losing an unresolved custom entry. */
+    function defaultsToDraft(values, groups) {
+      const source = values !== null && typeof values === 'object' ? values : {}
+      const list = Array.isArray(source.defaultEnabled) ? source.defaultEnabled : KIND_ORDER
+      const enabled = {}
+      const defaults = {}
+      for (const kind of KIND_ORDER) {
+        enabled[kind] = list.includes(kind)
+        const group = groups.find(item => item.kind === kind)
+        const raw = source[DEFAULT_FIELD[kind]]
+        const text = typeof raw === 'string' ? raw.trim() : ''
+        const resolved = group !== undefined && text.length > 0 ? matchingOption(group.options ?? [], text) : undefined
+        defaults[kind] = resolved !== undefined ? resolved.id : text
+      }
+      return { enabled, defaults, tintColor: normalizeTint(source.tintColor) }
+    }
+
+    function sameDraft(left, right) {
+      return left.tintColor === right.tintColor
+        && KIND_ORDER.every(kind => left.enabled[kind] === right.enabled[kind] && left.defaults[kind] === right.defaults[kind])
+    }
+
+    function defaultOptionLabel(option, options) {
+      const duplicates = options.filter(item => item.label === option.label).length > 1
+      return duplicates ? `${option.label} · ${pathTextOf(option)}` : option.label
+    }
+
+    /** One row in the "default environment" column. */
+    function DefaultEnvRow({ kind, label, group, catalogStatus, value, disabled, onChange }) {
+      const options = group !== undefined && Array.isArray(group.options) ? group.options : []
+      const selected = value.length > 0 ? options.find(option => option.id === value) : undefined
+      const unresolved = value.length > 0 && selected === undefined
+      const automatic = options[0]
+      const effective = selected ?? automatic
+      const selectedPath = effective === undefined ? '' : pathTextOf(effective)
+      const selectValue = value
+      const selectId = `ep-default-${kind}`
+      const warningId = `ep-default-${kind}-warning`
+      return h(
+        'div',
+        { className: 'ep-pref-row', 'data-unknown': unresolved ? 'true' : 'false' },
+        h('span', { className: 'ep-glyph-tile' }, h(Icon, { kind, size: 17 })),
+        h(
+          'label',
+          { className: 'ep-pref-info', htmlFor: selectId },
+          h('span', { className: 'ep-pref-name' }, label),
+          h(
+            'span',
+            { className: 'ep-pref-path', title: selectedPath },
+            catalogStatus !== 'ready'
+              ? '环境目录尚未就绪'
+              : effective === undefined
+                ? '未检测到可用环境'
+                : `${selected === undefined ? '自动：' : ''}${selectedPath}`,
+          ),
+        ),
+        catalogStatus !== 'ready'
+          ? h('span', { className: 'ep-skeleton', style: { width: '100%', height: 32 }, 'aria-hidden': 'true' })
+          : options.length === 0
+            ? h('span', { className: 'ep-pref-empty' }, '未检测到可用环境，可在会话面板中手动添加')
+            : h(
+              'div',
+              { className: 'ep-pref-select' },
+              h(
+                'select',
+                {
+                  id: selectId,
+                  className: 'ep-select',
+                  value: selectValue,
+                  disabled,
+                  'aria-label': `${label} 默认环境`,
+                  'aria-describedby': unresolved ? warningId : undefined,
+                  'aria-invalid': unresolved ? 'true' : 'false',
+                  onChange: event => { onChange(event.target.value) },
+                },
+                h('option', { key: '', className: 'ep-select-option', value: '' }, '自动 · 首个可用环境'),
+                options.map(option => h('option', {
+                  key: option.id,
+                  className: 'ep-select-option',
+                  value: option.id,
+                }, defaultOptionLabel(option, options))),
+                unresolved
+                  ? h('option', { key: '__missing__', className: 'ep-select-option', value }, `未找到：${value}`)
+                  : null,
+              ),
+              h('span', { className: 'ep-select-chevron' }, h(Glyph, { name: 'chevron', size: 12 })),
+            ),
+        unresolved
+          ? h(
+            'div',
+            { className: 'ep-pref-warning', id: warningId },
+            h(Glyph, { name: 'warning', size: 12, className: 'ep-warning-icon' }),
+            h(
+              'span',
+              null,
+              options.length === 0
+                ? `配置的环境「${value}」目前不可用，请重新检测或输入有效名称。`
+                : `找不到「${value}」，新会话会回退为「${automatic.label}」。`,
+              !disabled && options.length > 0
                 ? h(
                   'button',
                   {
                     type: 'button',
-                    className: 'env-picker-action',
-                    title: '恢复被隐藏的自动检测环境',
-                    onClick: () => { run(`/env show all ${active.kind}`) },
+                    className: 'ep-pref-warning-link',
+                    onClick: () => { onChange('') },
                   },
-                  `恢复 ${active.hiddenCount} 项`,
+                  '改用自动选择',
                 )
                 : null,
             ),
+          )
+          : null,
+      )
+    }
+
+    /**
+     * New-session defaults editor, rendered on the bundle page in Plugins.
+     * @param props - slot props plus the shared host Config form.
+     */
+    function EnvConfigPage({ configForm }) {
+      const snapshot = useConfigSnapshot(configForm)
+      const catalog = useCatalog()
+      const [draft, setDraft] = React.useState(null)
+      const [saving, setSaving] = React.useState(false)
+      const [feedback, setFeedback] = React.useState(null)
+      const effectiveGroups = catalog.status === 'ready' ? catalog.groups : []
+      const ready = snapshot.status === 'ready' && snapshot.value !== null && typeof snapshot.value === 'object'
+      const baseline = defaultsToDraft(snapshot.value, effectiveGroups)
+      const current = draft ?? baseline
+      const dirty = draft !== null && !sameDraft(draft, baseline)
+      const writable = snapshot.writable === true && ready
+      const enabledCount = KIND_ORDER.filter(kind => current.enabled[kind]).length
+      const update = (updater) => {
+        setFeedback(null)
+        setDraft(previous => updater(previous ?? defaultsToDraft(snapshot.value, effectiveGroups)))
+      }
+      const save = async () => {
+        if (!dirty || !writable || saving) return
+        const ops = []
+        const enabledList = KIND_ORDER.filter(kind => current.enabled[kind])
+        const baselineList = KIND_ORDER.filter(kind => baseline.enabled[kind])
+        if (enabledList.join(',') !== baselineList.join(',')) {
+          ops.push({ op: 'set', path: ['defaultEnabled'], value: enabledList })
+        }
+        for (const kind of KIND_ORDER) {
+          if (current.defaults[kind] !== baseline.defaults[kind]) {
+            ops.push({ op: 'set', path: [DEFAULT_FIELD[kind]], value: current.defaults[kind] })
+          }
+        }
+        if (current.tintColor !== baseline.tintColor) {
+          ops.push({ op: 'set', path: ['tintColor'], value: current.tintColor })
+        }
+        if (ops.length === 0) return
+        setSaving(true)
+        setFeedback(null)
+        try {
+          const accepted = await configForm.mutate(ops, snapshot.revision)
+          if (accepted) {
+            setDraft(null)
+            setFeedback({ tone: 'success', text: '已保存。新建会话和 /env reset 将使用这些默认值。' })
+          } else {
+            setDraft(null)
+            setFeedback({ tone: 'error', text: '未保存：配置已在别处更新。已载入最新值，请检查后重试。' })
+          }
+        } catch (failure) {
+          const message = failure instanceof Error && failure.message.length > 0 ? failure.message : String(failure)
+          setFeedback({ tone: 'error', text: `保存失败：${message}` })
+        } finally {
+          setSaving(false)
+        }
+      }
+      const discard = () => {
+        setDraft(null)
+        setFeedback(null)
+      }
+      if (snapshot.status === 'loading') {
+        return h(
+          'section',
+          { className: 'ep-config', 'aria-label': '新会话默认环境', 'aria-busy': 'true' },
+          h('div', { className: 'ep-config-head' },
+            h('div', { className: 'ep-config-heading' },
+              h('div', { className: 'ep-eyebrow' }, h('span', { className: 'ep-live-dot' }), 'NEW SESSION DEFAULTS'),
+              h('h2', { className: 'ep-config-title' }, '新会话默认环境'),
+            ),
+          ),
+          h('div', { className: 'ep-config-body', style: { display: 'block' } },
+            h('div', { className: 'ep-config-col', style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+              h('div', { className: 'ep-skeleton', style: { width: '42%', height: 16 } }),
+              h('div', { className: 'ep-skeleton', style: { width: '100%', height: 72 } }),
+              h('div', { className: 'ep-skeleton', style: { width: '100%', height: 118 } }),
+            ),
+          ),
+        )
+      }
+      if (!ready) {
+        return h(
+          'section',
+          { className: 'ep-config', 'aria-label': '新会话默认环境' },
+          h('div', { className: 'ep-config-head' },
+            h('div', { className: 'ep-config-heading' },
+              h('div', { className: 'ep-eyebrow' }, h('span', { className: 'ep-live-dot' }), 'NEW SESSION DEFAULTS'),
+              h('h2', { className: 'ep-config-title' }, '新会话默认环境'),
+              h('p', { className: 'ep-config-desc' }, '当前无法读取本插件的配置表单。'),
+            ),
+          ),
+          h('div', { className: 'ep-config-unavailable' },
+            h('span', null, '配置服务暂未提供 env-picker 命名空间；请确认「会话环境选择器」插件已启用，然后刷新页面。'),
+          ),
+        )
+      }
+      const statusTone = feedback !== null ? feedback.tone : dirty ? 'dirty' : 'saved'
+      return h(
+        'section',
+        { className: 'ep-config', 'aria-labelledby': 'ep-config-title', style: { '--ep-tint': current.tintColor } },
+        h(
+          'header',
+          { className: 'ep-config-head' },
+          h(
+            'div',
+            { className: 'ep-config-heading' },
+            h('div', { className: 'ep-eyebrow' }, h('span', { className: 'ep-live-dot' }), 'NEW SESSION DEFAULTS'),
+            h('h2', { id: 'ep-config-title', className: 'ep-config-title' }, '新会话默认环境'),
+            h(
+              'p',
+              { className: 'ep-config-desc' },
+              '在这里预设新会话默认开启的语言、默认环境和面板挑染。已有会话的显式选择不会被覆盖；在会话里执行 ',
+              h('span', { className: 'ep-kbd' }, '/env reset'),
+              ' 会回到这里设置的默认值。',
+            ),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'ep-config-body' },
+          h(
+            'div',
+            { className: 'ep-config-col' },
             h(
               'div',
-              { className: 'env-picker-list' },
-              options.length === 0
-                ? h('span', { className: 'env-picker-empty' }, '没有可用环境：可以点「恢复」找回隐藏项，或在下面添加一个。')
-                : options.map(option => h(EnvRow, {
-                  key: option.id,
-                  group: active,
-                  option,
-                  onSelect: id => { run(`/env ${active.kind} ${id}`) },
-                  onRemove: id => { run(`/env remove ${active.kind} ${id}`) },
-                })),
+              { className: 'ep-config-col-head' },
+              h('span', { className: 'ep-col-index' }, '01'),
+              h('h3', { className: 'ep-col-title' }, '默认开启'),
+              h('span', { className: 'ep-col-note' }, `${enabledCount} / ${KIND_ORDER.length} 已开启`),
             ),
-            h(AddForm, {
-              key: active.kind,
-              onAdd: (label, path) => { run(`/env add ${active.kind} "${label}" ${path}`) },
-            }),
+            h(
+              'div',
+              { className: 'ep-toggle-grid' },
+              KIND_META.map(({ kind, label }) => {
+                const on = current.enabled[kind]
+                return h(
+                  'button',
+                  {
+                    key: kind,
+                    type: 'button',
+                    role: 'switch',
+                    className: 'ep-pref-toggle',
+                    'data-on': on ? 'true' : 'false',
+                    'aria-checked': on ? 'true' : 'false',
+                    'aria-label': `${label} 默认开启`,
+                    disabled: !writable || saving,
+                    onClick: () => { update(previous => ({ ...previous, enabled: { ...previous.enabled, [kind]: !previous.enabled[kind] } })) },
+                  },
+                  h(Icon, { kind, size: 15 }),
+                  h('span', { className: 'ep-pref-toggle-label' }, label),
+                  h('span', { className: 'ep-mini-track', 'aria-hidden': 'true' }, h('span', { className: 'ep-mini-thumb' })),
+                )
+              }),
+            ),
+            h(
+              'p',
+              { className: 'ep-col-caption' },
+              '关闭的语言不会出现在输入框按钮里，也不写入提示词或 DSH_* 变量。',
+            ),
           ),
-          h('span', { className: 'env-picker-hint' }, '改动只写进本会话日志，并作为提示词注入每个请求；也可以直接用 /env 命令。'),
+          h(
+            'div',
+            { className: 'ep-config-col' },
+            h(
+              'div',
+              { className: 'ep-config-col-head' },
+              h('h3', { className: 'ep-col-title' }, '挑染颜色'),
+              h(
+                'span',
+                { className: 'ep-col-note' },
+                `${(TINT_PRESETS.find(item => item.value === current.tintColor) ?? { label: '自定义' }).label} · ${current.tintColor}`,
+              ),
+            ),
+            h(
+              'div',
+              { className: 'ep-tint-row' },
+              h(
+                'div',
+                { className: 'ep-tint-swatches', role: 'group', 'aria-label': '挑染颜色预设' },
+                TINT_PRESETS.map(preset => {
+                  const selected = current.tintColor === preset.value
+                  return h(
+                    'button',
+                    {
+                      key: preset.value,
+                      type: 'button',
+                      className: 'ep-tint-chip',
+                      style: { '--ep-chip': preset.value },
+                      title: `${preset.label} ${preset.value}`,
+                      'aria-label': `${preset.label} ${preset.value}`,
+                      'aria-pressed': selected ? 'true' : 'false',
+                      disabled: !writable || saving,
+                      onClick: () => { update(previous => ({ ...previous, tintColor: preset.value })) },
+                    },
+                    selected ? h(Glyph, { name: 'check', size: 12 }) : null,
+                  )
+                }),
+              ),
+              h(
+                'label',
+                { className: 'ep-tint-custom', title: '打开系统取色器选择任意颜色' },
+                h('input', {
+                  type: 'color',
+                  className: 'ep-color-input',
+                  value: current.tintColor,
+                  'aria-label': '自定义挑染颜色',
+                  disabled: !writable || saving,
+                  onChange: event => {
+                    const next = normalizeTint(event.target.value)
+                    update(previous => ({ ...previous, tintColor: next }))
+                  },
+                }),
+                h('span', { className: 'ep-tint-custom-label' }, '自定义'),
+              ),
+            ),
+            h(
+              'p',
+              { className: 'ep-col-caption' },
+              '用于会话面板的玻璃光晕、高亮、开关与选中态；默认海蓝，可点色块或打开取色器自由选择。',
+            ),
+          ),
+          h(
+            'div',
+            { className: 'ep-config-col' },
+            h(
+              'div',
+              { className: 'ep-config-col-head' },
+              h('span', { className: 'ep-col-index' }, '02'),
+              h('h3', { className: 'ep-col-title' }, '默认环境'),
+              h(
+                'span',
+                { className: 'ep-col-note' },
+                catalog.status === 'ready' ? '已自动检测' : catalog.status === 'loading' ? '正在检测…' : '检测失败',
+              ),
+            ),
+            catalog.status === 'error'
+              ? h(
+                'div',
+                { className: 'ep-notice', 'data-tone': 'error', role: 'alert' },
+                h(Glyph, { name: 'warning', size: 14, className: 'ep-notice-icon' }),
+                h('span', null, `读取可用环境失败：${catalog.error || '未知错误'}。`),
+                h('button', { type: 'button', className: 'ep-pref-warning-link', onClick: catalog.retry }, '重试'),
+              )
+              : null,
+            catalog.status === 'loading'
+              ? h(
+                'div',
+                { className: 'ep-pref-list', 'aria-hidden': 'true' },
+                KIND_ORDER.map(kind => {
+                  const label = (KIND_META.find(item => item.kind === kind) ?? { label: kind }).label
+                  return h(
+                    'div',
+                    { key: kind, className: 'ep-skeleton-row' },
+                    h('span', { className: 'ep-skeleton', style: { width: 22, height: 22 } }),
+                    h('span', { className: 'ep-skeleton', style: { width: '68%', height: 12 } }),
+                    h('span', { className: 'ep-skeleton', style: { width: '100%', height: 30 } }),
+                    h('span', { className: 'ep-sr-only' }, `正在检测 ${label}`),
+                  )
+                }),
+              )
+              : catalog.status === 'ready'
+                ? h(
+                  'div',
+                  { className: 'ep-pref-list' },
+                  KIND_ORDER.map(kind => {
+                    const meta = KIND_META.find(item => item.kind === kind) ?? { kind, label: kind }
+                    const group = effectiveGroups.find(item => item.kind === kind)
+                    return h(DefaultEnvRow, {
+                      key: kind,
+                      kind,
+                      label: meta.label,
+                      group,
+                      catalogStatus: catalog.status,
+                      value: current.defaults[kind],
+                      disabled: !writable || saving,
+                      onChange: value => { update(previous => ({ ...previous, defaults: { ...previous.defaults, [kind]: value } })) },
+                    })
+                  }),
+                )
+                : null,
+          ),
+        ),
+        h(
+          'footer',
+          { className: 'ep-config-foot' },
+          h(
+            'div',
+            { className: 'ep-config-foot-copy' },
+            statusTone === 'dirty'
+              ? h('div', { className: 'ep-config-status', 'data-tone': 'dirty', role: 'status' }, h(Glyph, { name: 'info', size: 13, className: 'ep-config-status-icon' }), h('span', null, '有未保存的修改'))
+              : feedback !== null
+                ? h('div', { className: 'ep-config-status', 'data-tone': feedback.tone, role: feedback.tone === 'error' ? 'alert' : 'status' }, h(Glyph, { name: feedback.tone === 'success' ? 'check' : 'warning', size: 13, className: 'ep-config-status-icon' }), h('span', null, feedback.text))
+                : h('span', { className: 'ep-config-foot-note', role: 'status' }, h(Glyph, { name: 'info', size: 12, className: 'ep-config-foot-icon' }), h('span', null, `默认环境来自插件启动时的自动检测；配置会保存在当前 profile。`)),
+          ),
+          h(
+            'div',
+            { className: 'ep-config-actions' },
+            h('button', { type: 'button', className: 'ep-btn', disabled: !dirty || saving || !writable, onClick: discard }, '撤销'),
+            h(
+              'button',
+              { type: 'button', className: 'ep-btn ep-btn-primary', disabled: !dirty || saving || !writable, onClick: () => { void save() } },
+              h(Glyph, { name: saving ? 'spinner' : 'check', size: 13, className: saving ? 'ep-spin' : undefined }),
+              saving ? '保存中…' : '保存默认值',
+            ),
+          ),
         ),
       )
     }
 
     return {
-      inject: ['slots', 'remote', 'remote.commands', 'sessions'],
+      inject: ['slots', 'remote', 'remote.commands', 'sessions', 'configForms'],
       apply(ctx) {
         /** Package stylesheet, removed with the plugin. */
         const style = document.createElement('style')
@@ -819,13 +2569,18 @@ window.__ModuleLoader__.load({
         const refresh = (sessionId) => {
           void Promise.resolve(ctx.sessions.refreshProjections(sessionId)).catch(() => undefined)
         }
+        const configForm = ctx.configForms.get(CONFIG_NAMESPACE)
         ctx.slots.inject('conversation.input.left', () => ctx.slots.register(
           { name: 'conversation.input.left', id: 'env-picker-trigger', order: 40 },
-          props => h(Trigger, { ...props, refresh }),
+          props => h(Trigger, { ...props, refresh, configForm }),
         ))
         ctx.slots.inject('conversation.input.dock', () => ctx.slots.register(
           { name: 'conversation.input.dock', id: 'env-picker-panel', order: 40 },
           props => h(Panel, { ...props, exec, refresh }),
+        ))
+        ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register(
+          { name: 'plugins.bundle.config', key: 'dshen-env-picker', order: 40 },
+          props => h(EnvConfigPage, { ...props, configForm }),
         ))
       },
     }
