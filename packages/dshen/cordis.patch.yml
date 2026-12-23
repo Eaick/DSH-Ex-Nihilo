@@ -5,3 +5,5 @@
       name: 'dshen-env-picker'
     - id: rewind
       name: 'dshen-rewind'
+    - id: edit-resend
+      name: 'dshen-edit-resend'

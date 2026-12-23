@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Edit and resend",
+    "description": "Adds “Edit and resend” beside the copy control on every sent user message. Editing forks a new branch from just before that message and sends the revised message immediately, leaving the original conversation intact. Works for stopped, failed, and older messages; images are kept, while file attachments are not supported yet."
+  }
+}

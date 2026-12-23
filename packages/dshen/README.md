@@ -4,6 +4,7 @@
 
 | 包含的插件 | 说明 |
 |---|---|
+| [`dshen-edit-resend`](../dsh-edit-resend) | 编辑并重发：修改任意已发送的用户消息，从该消息之前新建分支并立即重发，原会话完整保留 |
 | [`dshen-env-picker`](../dsh-env-picker) | 会话级运行环境选择器（Python / Node.js / C / C++ / Java / GDB） |
 | [`dshen-rewind`](../dsh-rewind) | 回滚与回收站：逐轮文件快照、消息级「恢复代码并分叉」、归档会话回收站页面 |
 
@@ -11,7 +12,7 @@
 
 本包暂时**不能单独安装**：它的依赖是 `workspace:*`，需要先在本仓库执行 `pnpm install`，再由 profile 从仓库里引用。对外发布后再补安装说明。
 
-想在 DSH 里用这套组合，请先分别装两个插件（见[根 README](https://github.com/Eaick/DSH-Ex-Nihilo#安装)）。
+想在 DSH 里用这套组合，请先分别装这三个插件（见[根 README](https://github.com/Eaick/DSH-Ex-Nihilo#安装)）。
 
 ## 维护
 

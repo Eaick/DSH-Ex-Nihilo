@@ -7,6 +7,7 @@
 ```
 .
 ├─ packages/
+│  ├─ dsh-edit-resend/    包名 dshen-edit-resend
 │  ├─ dsh-env-picker/     包名 dshen-env-picker
 │  ├─ dsh-rewind/         包名 dshen-rewind
 │  └─ dshen/              套件包（暂时只能本地开发用）
@@ -35,6 +36,9 @@ pnpm install
 # 环境选择器（Host 逻辑与接入集成）
 node packages/dsh-env-picker/test/smoke.mjs
 node packages/dsh-env-picker/test/apply.mjs
+
+# 编辑并重发（Host / Client / 资源约束，36 个用例）
+node --test packages/dsh-edit-resend/test/*.test.mjs
 
 # 回滚 + 回收站（105 个用例）
 cd packages/dsh-rewind && node test/run-tests.mjs

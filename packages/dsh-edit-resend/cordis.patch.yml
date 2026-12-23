@@ -1,0 +1,4 @@
+- insert:
+    - id: edit-resend
+      name: 'dshen-edit-resend'
+      config: {}

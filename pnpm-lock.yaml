@@ -8,6 +8,8 @@ importers:
 
   .: {}
 
+  packages/dsh-edit-resend: {}
+
   packages/dsh-env-picker:
     dependencies:
       '@deepseek-ai/schemastery':
@@ -18,6 +20,9 @@ importers:
 
   packages/dshen:
     dependencies:
+      dshen-edit-resend:
+        specifier: workspace:*
+        version: link:../dsh-edit-resend
       dshen-env-picker:
         specifier: workspace:*
         version: link:../dsh-env-picker
