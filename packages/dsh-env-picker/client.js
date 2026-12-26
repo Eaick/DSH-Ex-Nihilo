@@ -181,6 +181,7 @@ window.__ModuleLoader__.load({
   flex-direction: column;
   width: min(700px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
   margin: 0;
   overflow: hidden;
   border: 1px solid var(--ep-edge);
@@ -205,6 +206,7 @@ window.__ModuleLoader__.load({
 }
 .ep-head {
   display: flex;
+  flex: 0 0 auto;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
@@ -280,9 +282,10 @@ window.__ModuleLoader__.load({
 }
 
 /* Segmented control — text only, no decorative icon */
-.ep-body { display: flex; flex-direction: column; min-width: 0; }
+.ep-body { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
 .ep-nav {
   display: grid;
+  flex: 0 0 auto;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 2px;
   margin: 0 20px 2px;
@@ -337,11 +340,14 @@ window.__ModuleLoader__.load({
 /* Content */
 .ep-content {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
-  max-height: min(58vh, 432px);
+  min-height: 0;
+  max-height: none;
   padding: 14px 22px 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--dsw-alias-scrollbar-bg-l1) transparent;
 }
@@ -648,6 +654,7 @@ window.__ModuleLoader__.load({
 /* Footer */
 .ep-footer {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -997,7 +1004,7 @@ window.__ModuleLoader__.load({
   .ep-nav { display: flex; margin: 0 14px 2px; overflow-x: auto; scrollbar-width: none; }
   .ep-nav::-webkit-scrollbar { display: none; }
   .ep-tab { flex: 0 0 auto; padding: 0 12px; }
-  .ep-content { max-height: min(54vh, 430px); padding: 13px 14px 15px; }
+  .ep-content { padding: 13px 14px 15px; }
   .ep-add-fields { grid-template-columns: minmax(0, 1fr) auto; }
   .ep-add-fields .ep-input-path { grid-column: 1 / -1; grid-row: 2; }
   .ep-footer { padding: 11px 16px 13px; }
@@ -1006,6 +1013,15 @@ window.__ModuleLoader__.load({
   .ep-pref-row { grid-template-columns: 28px minmax(0, 1fr); }
   .ep-pref-select { grid-column: 2; }
   .ep-pref-warning { grid-column: 2; }
+}
+@media (max-height: 680px) {
+  .ep-head { padding: 12px 20px 9px; }
+  .ep-title { font-size: 19px; }
+  .ep-subtitle { margin-top: 2px; font-size: 11px; }
+  .ep-nav { margin: 0 16px 0; padding: 2px; }
+  .ep-tab { height: 30px; }
+  .ep-content { padding: 10px 16px 12px; }
+  .ep-footer { padding: 8px 20px 9px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ep-panel, .ep-skeleton, .ep-spin { animation: none; }
@@ -1711,6 +1727,7 @@ window.__ModuleLoader__.load({
       const open = usePanelOpen()
       const [activeKind, setActiveKind] = React.useState(null)
       const [width, setWidth] = React.useState(null)
+      const [maxHeight, setMaxHeight] = React.useState(null)
       const [pending, setPending] = React.useState(false)
       const [error, setError] = React.useState('')
       const busyRef = React.useRef(false)
@@ -1728,6 +1745,7 @@ window.__ModuleLoader__.load({
       React.useLayoutEffect(() => {
         if (!open) {
           setWidth(null)
+          setMaxHeight(null)
           return undefined
         }
         const measure = () => {
@@ -1740,13 +1758,35 @@ window.__ModuleLoader__.load({
               break
             }
           }
-          if (editorWidth === 0) return
-          const preferred = Math.round(editorWidth * 0.72)
-          setWidth(Math.max(304, Math.min(720, preferred, window.innerWidth - 24)))
+          if (editorWidth > 0) {
+            const preferred = Math.round(editorWidth * 0.72)
+            const nextWidth = Math.max(304, Math.min(720, preferred, window.innerWidth - 24))
+            setWidth(current => current === nextWidth ? current : nextWidth)
+          }
+          const slot = slotRef.current
+          if (slot === null) return
+          const anchorTop = slot.getBoundingClientRect().top
+          const bottom = anchorTop - 12
+          // Keep the panel inside the visible conversation area: a host scroll
+          // or clip container may start below the app header, and a hard safe
+          // top keeps the header visible even when no clipping ancestor exists.
+          let topBound = 104
+          for (let node = slot.parentElement; node !== null && node !== document.body; node = node.parentElement) {
+            const style = window.getComputedStyle(node)
+            if (!/(hidden|auto|scroll|clip)/.test(style.overflowY)) continue
+            const rect = node.getBoundingClientRect()
+            if (rect.height > 0 && rect.width > 0 && rect.top > topBound && rect.top < bottom) topBound = rect.top
+          }
+          const available = Math.max(200, Math.min(760, Math.floor(bottom - topBound - 8)))
+          setMaxHeight(current => current === available ? current : available)
         }
         measure()
         window.addEventListener('resize', measure)
-        return () => { window.removeEventListener('resize', measure) }
+        const timer = window.setInterval(measure, 250)
+        return () => {
+          window.removeEventListener('resize', measure)
+          window.clearInterval(timer)
+        }
       }, [open])
       React.useEffect(() => {
         if (!open) return undefined
@@ -1813,7 +1853,7 @@ window.__ModuleLoader__.load({
           if (rect.top < box.top) parent.scrollTop -= box.top - rect.top + 6
           else if (rect.bottom > box.bottom) parent.scrollTop += rect.bottom - box.bottom + 6
         }
-      }, [open, env, activeKind])
+      }, [open, env, activeKind, maxHeight])
       if (!open) return null
       if (env === undefined) {
         // The projection has not arrived: keep the panel reachable and offer a retry.
@@ -1827,7 +1867,10 @@ window.__ModuleLoader__.load({
               role: 'dialog',
               'aria-label': '选择本会话的运行环境',
               'aria-busy': 'false',
-              style: width === null ? undefined : { width },
+              style: {
+                ...(width === null ? {} : { width }),
+                ...(maxHeight === null ? {} : { maxHeight }),
+              },
             },
             h(
               'div',
@@ -1879,7 +1922,11 @@ window.__ModuleLoader__.load({
             role: 'dialog',
             'aria-label': '选择本会话的运行环境',
             'aria-busy': pending ? 'true' : 'false',
-            style: { ...(width === null ? {} : { width }), '--ep-tint': normalizeTint(env.tintColor) },
+            style: {
+              ...(width === null ? {} : { width }),
+              ...(maxHeight === null ? {} : { maxHeight }),
+              '--ep-tint': normalizeTint(env.tintColor),
+            },
           },
           h(
             'header',
