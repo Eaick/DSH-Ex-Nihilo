@@ -44,6 +44,8 @@ window.__ModuleLoader__.load({
 
     /** Shared open/closed state for the trigger and the dock panel. */
     const panel = { open: false, listeners: new Set(), triggerEl: null }
+    /** Blank sessions whose glass onboarding was dismissed in this page session. */
+    const dismissedNewSessions = new Set()
     const notify = () => {
       for (const listener of panel.listeners) listener()
     }
@@ -1408,6 +1410,62 @@ window.__ModuleLoader__.load({
 .ep-color-input::-moz-color-swatch { border: none; border-radius: 50%; }
 .ep-color-input:disabled { opacity: .5; cursor: default; }
 .ep-color-input:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
+
+/* ── Workshop rows never shrink inside the scrollable content ───────── */
+.ep-content > * { flex: 0 0 auto; }
+
+/* ── New-conversation onboarding: a full liquid-glass cover ─────────── */
+.ep-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(58% 58% at 16% 18%, color-mix(in srgb, var(--ep-tint, var(--dsw-alias-state-business-primary)) 18%, transparent), transparent 70%),
+    radial-gradient(52% 52% at 84% 88%, color-mix(in srgb, var(--ep-tint, var(--dsw-alias-state-business-primary)) 12%, var(--dsw-alias-bg-layer-1) 14%, transparent), transparent 72%),
+    color-mix(in srgb, var(--dsw-alias-bg-mask-1) 50%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  animation: ep-overlay-in .24s ease both;
+}
+.ep-overlay .ep-panel.ep-modal {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  width: min(660px, calc(100vw - 48px));
+  max-width: calc(100vw - 48px);
+  max-height: min(720px, calc(100dvh - 48px));
+  border-radius: 30px;
+  animation: ep-modal-in .28s cubic-bezier(.2,.8,.2,1) both;
+}
+.ep-overlay .ep-panel.ep-modal:focus { outline: none; }
+.ep-modal-tip { flex: 1 1 auto; min-width: 0; }
+.ep-modal-tip .ep-footer-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ep-enter-button { flex: 0 0 auto; min-width: 108px; justify-content: center; }
+@keyframes ep-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ep-modal-in { from { opacity: 0; transform: translateY(10px) scale(.975); } to { opacity: 1; transform: none; } }
+@media (max-width: 560px) {
+  .ep-overlay { padding: 12px; }
+  .ep-overlay .ep-panel.ep-modal {
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+    border-radius: 24px;
+  }
+  .ep-modal-tip .ep-footer-note { display: none; }
+  .ep-enter-button { min-width: 0; }
+}
+@media (max-height: 680px) {
+  .ep-overlay { padding: 12px; }
+  .ep-overlay .ep-panel.ep-modal { max-height: calc(100dvh - 24px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ep-overlay, .ep-overlay .ep-panel.ep-modal { animation: none; }
+}
 `
 
     /** Brand glyphs (Simple Icons path data), bundled so the page needs no network. */
@@ -1722,9 +1780,11 @@ window.__ModuleLoader__.load({
      * Floating workbench above the composer. All mutations run `/env` on the
      * Host so the session log remains the only source of truth.
      */
-    function Panel({ useProjection, exec, sessionId, refresh }) {
+    function Panel({ useProjection, useSession, useDocumentPortal, exec, sessionId, refresh }) {
       const env = useProjection('envPicker')
       const open = usePanelOpen()
+      const newConversation = useSession(snapshot => snapshot !== undefined && snapshot.blank === true && !snapshot.promptAttempted)
+      const Portal = useDocumentPortal()
       const [activeKind, setActiveKind] = React.useState(null)
       const [width, setWidth] = React.useState(null)
       const [maxHeight, setMaxHeight] = React.useState(null)
@@ -1732,8 +1792,12 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const busyRef = React.useRef(false)
       const slotRef = React.useRef(null)
+      const overlayRef = React.useRef(null)
       const listRef = React.useRef(null)
+      const previousSessionRef = React.useRef(sessionId)
+      const previousBlankRef = React.useRef(newConversation)
       const closePanel = React.useCallback((returnFocus) => {
+        if (newConversation) dismissedNewSessions.add(sessionId)
         setOpen(false)
         if (returnFocus) {
           const trigger = panel.triggerEl
@@ -1741,7 +1805,23 @@ window.__ModuleLoader__.load({
             setTimeout(() => { trigger.focus() }, 0)
           }
         }
-      }, [])
+      }, [newConversation, sessionId])
+      React.useEffect(() => {
+        if (previousSessionRef.current !== sessionId) {
+          previousSessionRef.current = sessionId
+          setOpen(false)
+        }
+        if (newConversation && !dismissedNewSessions.has(sessionId)) setOpen(true)
+      }, [newConversation, sessionId])
+      React.useEffect(() => {
+        if (previousBlankRef.current && !newConversation && panel.open) setOpen(false)
+        previousBlankRef.current = newConversation
+      }, [newConversation])
+      React.useEffect(() => {
+        if (open && newConversation && overlayRef.current !== null) {
+          overlayRef.current.focus({ preventScroll: true })
+        }
+      }, [open, newConversation, env])
       React.useLayoutEffect(() => {
         if (!open) {
           setWidth(null)
@@ -1795,7 +1875,8 @@ window.__ModuleLoader__.load({
         const onDown = (event) => {
           const target = event.target
           if (!(target !== null && typeof target === 'object' && 'nodeType' in target)) return
-          if (slotRef.current !== null && slotRef.current.contains(target)) return
+          if (overlayRef.current !== null && overlayRef.current.contains(target)) return
+          if (overlayRef.current === null && slotRef.current !== null && slotRef.current.contains(target)) return
           const trigger = panel.triggerEl
           if (trigger !== null && trigger.contains(target)) return
           closePanel(false)
@@ -1854,9 +1935,31 @@ window.__ModuleLoader__.load({
           else if (rect.bottom > box.bottom) parent.scrollTop += rect.bottom - box.bottom + 6
         }
       }, [open, env, activeKind, maxHeight])
-      if (!open) return null
-      if (env === undefined) {
-        // The projection has not arrived: keep the panel reachable and offer a retry.
+      /** Inline popover for active chats; a portal-backed glass cover for brand-new chats. */
+      const surface = (children, tint, busy) => {
+        if (newConversation) {
+          return h(
+            Portal,
+            null,
+            h(
+              'div',
+              { className: 'ep-overlay', style: { '--ep-tint': tint } },
+              h(
+                'div',
+                {
+                  ref: overlayRef,
+                  tabIndex: -1,
+                  className: 'ep-panel ep-modal',
+                  role: 'dialog',
+                  'aria-modal': 'true',
+                  'aria-label': '为新对话选择运行环境',
+                  'aria-busy': busy,
+                },
+                children,
+              ),
+            ),
+          )
+        }
         return h(
           'div',
           { className: 'ep-slot', ref: slotRef },
@@ -1866,68 +1969,61 @@ window.__ModuleLoader__.load({
               className: 'ep-panel',
               role: 'dialog',
               'aria-label': '选择本会话的运行环境',
-              'aria-busy': 'false',
+              'aria-busy': busy,
               style: {
                 ...(width === null ? {} : { width }),
                 ...(maxHeight === null ? {} : { maxHeight }),
+                '--ep-tint': tint,
               },
             },
-            h(
-              'div',
-              { className: 'ep-head' },
-              h(
-                'div',
-                { className: 'ep-heading' },
-                h('div', { className: 'ep-eyebrow' }, h('span', { className: 'ep-live-dot' }), 'SESSION RUNTIME'),
-                h('h2', { className: 'ep-title' }, '本会话运行环境'),
-              ),
-              h(
-                'span',
-                { className: 'ep-head-actions' },
-                h('button', { type: 'button', className: 'ep-btn', onClick: () => { refresh(sessionId) } }, '重试'),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'ep-btn ep-btn-icon',
-                    title: '收起 (Esc)',
-                    'aria-label': '收起环境选择',
-                    onClick: () => { closePanel(true) },
-                  },
-                  h(Glyph, { name: 'close', size: 14 }),
-                ),
-              ),
-            ),
-            h(
-              'div',
-              { className: 'ep-loading' },
-              h('span', { className: 'ep-loading-title' }, '正在读取本会话环境'),
-              h('span', null, '环境投影尚未到达。点「重试」重新拉取，或直接使用 /env 命令。'),
-            ),
+            children,
           ),
         )
+      }
+      if (!open) return null
+      if (env === undefined) {
+        // The projection has not arrived: keep the panel reachable and offer a retry.
+        return surface([
+          h(
+            'div',
+            { className: 'ep-head' },
+            h(
+              'div',
+              { className: 'ep-heading' },
+              h('div', { className: 'ep-eyebrow' }, h('span', { className: 'ep-live-dot' }), 'SESSION RUNTIME'),
+              h('h2', { className: 'ep-title' }, '本会话运行环境'),
+            ),
+            h(
+              'span',
+              { className: 'ep-head-actions' },
+              h('button', { type: 'button', className: 'ep-btn', onClick: () => { refresh(sessionId) } }, '重试'),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'ep-btn ep-btn-icon',
+                  title: '收起 (Esc)',
+                  'aria-label': '收起环境选择',
+                  onClick: () => { closePanel(true) },
+                },
+                h(Glyph, { name: 'close', size: 14 }),
+              ),
+            ),
+          ),
+          h(
+            'div',
+            { className: 'ep-loading' },
+            h('span', { className: 'ep-loading-title' }, '正在读取本会话环境'),
+            h('span', null, '环境投影尚未到达。点「重试」重新拉取，或直接使用 /env 命令。'),
+          ),
+        ], DEFAULT_TINT, 'false')
       }
       const groups = env.groups
       const active = groups.find(group => group.kind === activeKind) ?? groups[0]
       const enabledCount = groups.filter(group => group.enabled).length
       const options = active.options
       const hiddenCount = active.hiddenCount
-      return h(
-        'div',
-        { className: 'ep-slot', ref: slotRef },
-        h(
-          'div',
-          {
-            className: 'ep-panel',
-            role: 'dialog',
-            'aria-label': '选择本会话的运行环境',
-            'aria-busy': pending ? 'true' : 'false',
-            style: {
-              ...(width === null ? {} : { width }),
-              ...(maxHeight === null ? {} : { maxHeight }),
-              '--ep-tint': normalizeTint(env.tintColor),
-            },
-          },
+      return surface([
           h(
             'header',
             { className: 'ep-head' },
@@ -1935,8 +2031,14 @@ window.__ModuleLoader__.load({
               'div',
               { className: 'ep-heading' },
               h('div', { className: 'ep-eyebrow' }, h('span', { className: 'ep-live-dot' }), 'SESSION RUNTIME'),
-              h('h2', { className: 'ep-title' }, '本会话运行环境'),
-              h('p', { className: 'ep-subtitle' }, `${enabledCount} / ${groups.length} 类已启用 · 改动只作用于当前会话`),
+              h('h2', { className: 'ep-title' }, newConversation ? '为这次对话选择环境' : '本会话运行环境'),
+              h(
+                'p',
+                { className: 'ep-subtitle' },
+                newConversation
+                  ? `${enabledCount} / ${groups.length} 类已启用 · 选好后进入对话，之后仍可随时调整`
+                  : `${enabledCount} / ${groups.length} 类已启用 · 改动只作用于当前会话`,
+              ),
             ),
             h(
               'div',
@@ -2094,17 +2196,45 @@ window.__ModuleLoader__.load({
           h(
             'footer',
             { className: 'ep-footer' },
-            h(
-              'span',
-              { className: 'ep-footer-hint' },
-              h('span', null, '改动写入本会话并注入每个请求'),
-              h('span', { className: 'ep-kbd' }, '/env'),
-              h('span', { className: 'ep-footer-note' }, '查看或调整'),
-            ),
-            h('span', { className: 'ep-footer-hint' }, h('span', null, '按'), h('span', { className: 'ep-kbd' }, 'Esc'), h('span', null, '收起')),
+            newConversation
+              ? [
+                h(
+                  'span',
+                  { key: 'hint', className: 'ep-footer-hint ep-modal-tip' },
+                  h(Glyph, { name: 'info', size: 12 }),
+                  h('span', { className: 'ep-footer-note' }, '选好后进入对话，输入框左下角仍可随时调整'),
+                ),
+                h(
+                  'button',
+                  {
+                    key: 'enter',
+                    type: 'button',
+                    className: 'ep-btn ep-btn-primary ep-enter-button',
+                    disabled: pending,
+                    onClick: () => { closePanel(true) },
+                  },
+                  h(Glyph, { name: 'check', size: 13 }),
+                  '进入对话',
+                ),
+              ]
+              : [
+                h(
+                  'span',
+                  { key: 'hint', className: 'ep-footer-hint' },
+                  h('span', null, '改动写入本会话并注入每个请求'),
+                  h('span', { className: 'ep-kbd' }, '/env'),
+                  h('span', { className: 'ep-footer-note' }, '查看或调整'),
+                ),
+                h(
+                  'span',
+                  { key: 'esc', className: 'ep-footer-hint' },
+                  h('span', null, '按'),
+                  h('span', { className: 'ep-kbd' }, 'Esc'),
+                  h('span', null, '收起'),
+                ),
+              ],
           ),
-        ),
-      )
+        ], normalizeTint(env.tintColor), pending ? 'true' : 'false')
     }
 
     /* ---------------------------------------------------------------------
