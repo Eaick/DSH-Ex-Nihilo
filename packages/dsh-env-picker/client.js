@@ -44,8 +44,6 @@ window.__ModuleLoader__.load({
 
     /** Shared open/closed state for the trigger and the dock panel. */
     const panel = { open: false, listeners: new Set(), triggerEl: null }
-    /** Blank sessions whose glass onboarding was dismissed in this page session. */
-    const dismissedNewSessions = new Set()
     const notify = () => {
       for (const listener of panel.listeners) listener()
     }
@@ -1417,7 +1415,11 @@ window.__ModuleLoader__.load({
 /* ── New-conversation onboarding: a full liquid-glass cover ─────────── */
 .ep-overlay {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  box-sizing: border-box;
   z-index: 2000;
   display: flex;
   align-items: center;
@@ -1436,9 +1438,9 @@ window.__ModuleLoader__.load({
   left: auto;
   bottom: auto;
   transform: none;
-  width: min(660px, calc(100vw - 48px));
-  max-width: calc(100vw - 48px);
-  max-height: min(720px, calc(100dvh - 48px));
+  width: min(660px, 100%);
+  max-width: 100%;
+  max-height: min(720px, 100%);
   border-radius: 30px;
   animation: ep-modal-in .28s cubic-bezier(.2,.8,.2,1) both;
 }
@@ -1451,9 +1453,9 @@ window.__ModuleLoader__.load({
 @media (max-width: 560px) {
   .ep-overlay { padding: 12px; }
   .ep-overlay .ep-panel.ep-modal {
-    width: calc(100vw - 24px);
-    max-width: calc(100vw - 24px);
-    max-height: calc(100dvh - 24px);
+    width: 100%;
+    max-width: 100%;
+    max-height: 100%;
     border-radius: 24px;
   }
   .ep-modal-tip .ep-footer-note { display: none; }
@@ -1461,7 +1463,7 @@ window.__ModuleLoader__.load({
 }
 @media (max-height: 680px) {
   .ep-overlay { padding: 12px; }
-  .ep-overlay .ep-panel.ep-modal { max-height: calc(100dvh - 24px); }
+  .ep-overlay .ep-panel.ep-modal { max-height: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ep-overlay, .ep-overlay .ep-panel.ep-modal { animation: none; }
@@ -1788,6 +1790,7 @@ window.__ModuleLoader__.load({
       const [activeKind, setActiveKind] = React.useState(null)
       const [width, setWidth] = React.useState(null)
       const [maxHeight, setMaxHeight] = React.useState(null)
+      const [overlayBox, setOverlayBox] = React.useState(null)
       const [pending, setPending] = React.useState(false)
       const [error, setError] = React.useState('')
       const busyRef = React.useRef(false)
@@ -1797,7 +1800,6 @@ window.__ModuleLoader__.load({
       const previousSessionRef = React.useRef(sessionId)
       const previousBlankRef = React.useRef(newConversation)
       const closePanel = React.useCallback((returnFocus) => {
-        if (newConversation) dismissedNewSessions.add(sessionId)
         setOpen(false)
         if (returnFocus) {
           const trigger = panel.triggerEl
@@ -1805,14 +1807,13 @@ window.__ModuleLoader__.load({
             setTimeout(() => { trigger.focus() }, 0)
           }
         }
-      }, [newConversation, sessionId])
+      }, [])
       React.useEffect(() => {
         if (previousSessionRef.current !== sessionId) {
           previousSessionRef.current = sessionId
           setOpen(false)
         }
-        if (newConversation && !dismissedNewSessions.has(sessionId)) setOpen(true)
-      }, [newConversation, sessionId])
+      }, [sessionId])
       React.useEffect(() => {
         if (previousBlankRef.current && !newConversation && panel.open) setOpen(false)
         previousBlankRef.current = newConversation
@@ -1826,6 +1827,7 @@ window.__ModuleLoader__.load({
         if (!open) {
           setWidth(null)
           setMaxHeight(null)
+          setOverlayBox(null)
           return undefined
         }
         const measure = () => {
@@ -1845,6 +1847,23 @@ window.__ModuleLoader__.load({
           }
           const slot = slotRef.current
           if (slot === null) return
+          const conversation = slot.closest('[data-conversation-content]')
+          if (conversation !== null) {
+            const rect = conversation.getBoundingClientRect()
+            if (rect.width > 0 && rect.height > 0) {
+              const next = {
+                top: Math.round(rect.top),
+                left: Math.round(rect.left),
+                width: Math.round(rect.width),
+                height: Math.round(rect.height),
+              }
+              setOverlayBox(current => current !== null
+                && current.top === next.top && current.left === next.left
+                && current.width === next.width && current.height === next.height
+                ? current
+                : next)
+            }
+          }
           const anchorTop = slot.getBoundingClientRect().top
           const bottom = anchorTop - 12
           // Keep the panel inside the visible conversation area: a host scroll
@@ -1939,23 +1958,31 @@ window.__ModuleLoader__.load({
       const surface = (children, tint, busy) => {
         if (newConversation) {
           return h(
-            Portal,
+            React.Fragment,
             null,
+            h('div', { className: 'ep-slot', ref: slotRef, 'aria-hidden': 'true' }),
             h(
-              'div',
-              { className: 'ep-overlay', style: { '--ep-tint': tint } },
+              Portal,
+              null,
               h(
                 'div',
                 {
-                  ref: overlayRef,
-                  tabIndex: -1,
-                  className: 'ep-panel ep-modal',
-                  role: 'dialog',
-                  'aria-modal': 'true',
-                  'aria-label': '为新对话选择运行环境',
-                  'aria-busy': busy,
+                  className: 'ep-overlay',
+                  style: { ...(overlayBox === null ? {} : overlayBox), '--ep-tint': tint },
                 },
-                children,
+                h(
+                  'div',
+                  {
+                    ref: overlayRef,
+                    tabIndex: -1,
+                    className: 'ep-panel ep-modal',
+                    role: 'dialog',
+                    'aria-modal': 'true',
+                    'aria-label': '为新对话选择运行环境',
+                    'aria-busy': busy,
+                  },
+                  children,
+                ),
               ),
             ),
           )
