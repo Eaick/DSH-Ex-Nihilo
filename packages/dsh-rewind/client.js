@@ -1073,7 +1073,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'sessions', 'uiWorkspace', 'locale', 'remote', 'remote.commands'],
+      inject: ['slots', 'sessions', 'uiWorkspace', 'locale', 'remote', 'remote:commands'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, 'zh', zh), 'rewind: zh dictionary');
         ctx.effect(() => ctx.locale.register(NS, 'en', en), 'rewind: en dictionary');

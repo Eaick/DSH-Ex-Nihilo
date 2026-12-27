@@ -2755,7 +2755,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'remote', 'remote.commands', 'sessions', 'configForms'],
+      inject: ['slots', 'remote', 'remote:commands', 'sessions', 'configForms'],
       apply(ctx) {
         /** Package stylesheet, removed with the plugin. */
         const style = document.createElement('style')

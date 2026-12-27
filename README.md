@@ -11,7 +11,7 @@
 
 ## 安装
 
-目前没有发布到任何包管理器，只能**下载仓库后从本地目录装**。编辑并重发与环境选择器需要 DSH `0.3.0-rc.4` 及以上，回收站需要 `0.3.0-rc.2` 及以上。
+目前没有发布到任何包管理器，只能**下载仓库后从本地目录装**。三个插件与套件需要 DSH `0.4.0-rc.1` 及以上。
 
 1. 下载仓库：页面右上 **Code → Download ZIP**，或者 `git clone https://github.com/Eaick/DSH-Ex-Nihilo.git`
 2. 解压到任意位置（路径里最好别有空格）
@@ -32,7 +32,7 @@
 
 ## 兼容性
 
-- DSH：版本不匹配时安装会被拒绝，而不是装上后崩溃（`dshen-edit-resend` 与 `dshen-env-picker` 为 `^0.3.0-rc.4`，`dshen-rewind` 为 `^0.3.0-rc.2`）。
+- DSH：版本不匹配时安装会被拒绝，而不是装上后崩溃（`dshen-edit-resend`、`dshen-env-picker`、`dshen-rewind` 与 `dshen` 均为 `^0.4.0-rc.1`）。本版本适配 DSH 0.4 的 `remote:commands` 服务键与工作区 v3 默认环境 API。
 - 平台：Web 客户端（`platform: web`）。
 - 无需构建：`client.js` 是浏览器可直接加载的模块。
 

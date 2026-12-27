@@ -473,6 +473,27 @@ export function apply(ctx, config) {
   }
 
   /**
+   * Main directory of one workspace under DSH 0.4's saved-environment model.
+   * `Workspace.path` was removed in the v3 workspace domain; the directory now
+   * lives in the workspace's default environment. Keep the old property as a
+   * fallback for older host shapes and fixtures.
+   */
+  const workspaceDirectory = (workspace) => {
+    if (workspace === undefined || workspace === null) return undefined
+    try {
+      const environments = ctx.get('workspaceRegistry')?.environments
+      if (typeof workspace.defaultEnvironmentId === 'string'
+        && typeof environments?.mainDirectory === 'function') {
+        const directory = environments.mainDirectory(workspace.defaultEnvironmentId)
+        if (typeof directory === 'string') return directory
+      }
+    } catch {
+      /* fall through to the legacy property */
+    }
+    return typeof workspace.path === 'string' ? workspace.path : undefined
+  }
+
+  /**
    * The display title of one Session, read from the projection cache that the
    * Session list itself renders from. The title is the only human handle a
    * trashed Session keeps, and the cache row outlives the Session log, so this
@@ -598,7 +619,7 @@ export function apply(ctx, config) {
       isLive: (id) => ctx.agents.get(id) !== undefined,
       park: (id) => parkForDetach(id),
       forgetCache: (id) => dropProjectionCache(id),
-      workspacePathOf: (id) => workspaceOf(id)?.path,
+      workspacePathOf: (id) => workspaceDirectory(workspaceOf(id)),
       detach: async (id) => {
         const workspace = workspaceOf(id)
         if (workspace === undefined) return false
@@ -689,7 +710,7 @@ export function apply(ctx, config) {
         title: (await projectionTitle(sessionId)) ?? '',
         at,
         status: 'archived',
-        workspacePath: workspaceOf(sessionId)?.path ?? '',
+        workspacePath: workspaceDirectory(workspaceOf(sessionId)) ?? '',
         archived: true,
         inPlace: true,
         live: sessionRunning(sessionId),
@@ -780,7 +801,7 @@ export function apply(ctx, config) {
         if (parked.has(sessionId)) continue
         if (await trash.entryExists(sessionId)) continue
         if (await sessionExists(sessionId)) continue
-        found.push({ sessionId, workspaceId: workspace.id, workspacePath: workspace.path })
+        found.push({ sessionId, workspaceId: workspace.id, workspacePath: workspaceDirectory(workspace) ?? '' })
       }
     }
     return found
@@ -817,7 +838,7 @@ export function apply(ctx, config) {
       if (registry === undefined || typeof registry.list !== 'function') return []
       return registry.list().map((workspace) => ({
         id: workspace.id,
-        path: workspace.path,
+        path: workspaceDirectory(workspace) ?? '',
         stored: storedSessionIds(workspace.id) ?? null,
         visible: [...workspace.sessionIds],
       }))

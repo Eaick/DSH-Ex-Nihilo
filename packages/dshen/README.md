@@ -2,6 +2,8 @@
 
 **DSHEN** — DSH Ex Nihilo 插件套件：装这一个包，就把整套组合里的插件一起带上，并按 `cordis.patch.yml` 挂进 profile。
 
+需要 DSH `0.4.0-rc.1` 及以上。
+
 | 包含的插件 | 说明 |
 |---|---|
 | [`dshen-edit-resend`](../dsh-edit-resend) | 编辑并重发：修改任意已发送的用户消息，从该消息之前新建分支并立即重发，原会话完整保留 |

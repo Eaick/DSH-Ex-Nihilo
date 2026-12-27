@@ -108,4 +108,4 @@ config 仍可用 `python` / `node` / `c` / `cpp` / `java` / `gdb` 数组预置�
 - 自定义环境保存在当前会话；新会话需要重新添加（或写进 config 的对应语言数组）。
 - 默认环境下拉和可用环境列表来自插件启动时的自动检测；新装运行时或修改 config 的预置数组后需要重载插件。
 - C/C++ 只探测 GCC/MinGW/LLVM 命令行工具链，不含 Visual Studio 的 `cl.exe`（需要 vcvars）。
-- 配置页需要 DSH 的 `configForms` 与 `plugins.bundle.config` 能力，当前在 DSH 0.3.0-rc.4 上验证。
+- 配置页需要 DSH 的 `configForms` 与 `plugins.bundle.config` 能力，当前在 DSH 0.4.0-rc.1 上验证；Client 注入使用 0.4 的 `remote:commands` 关联服务键。

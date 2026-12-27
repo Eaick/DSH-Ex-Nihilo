@@ -24,7 +24,7 @@ test('manifest: bundle, client, engines, files, and exports describe the shipped
   assert.equal(manifest.dsh.client.platform, 'web')
   assert.equal(manifest.dsh.client.immediately, true)
   assert.deepEqual(manifest.dsh.client.inject, ['@deepseek-ai/dsh-client-ui-conversation'])
-  assert.equal(manifest.engines.dsh, '^0.3.0-rc.4')
+  assert.equal(manifest.engines.dsh, '^0.4.0-rc.1')
   assert.equal(manifest.engines.node, '>=24.9.0')
   for (const required of [
     'index.js', 'lib', 'client.js', 'cordis.patch.yml', 'locale/*.json', 'README.md', 'LICENSE', 'icon.svg',

@@ -81,6 +81,8 @@ await test('client: evaluating the module exports a slots plugin', () => {
   const api = loadClient()
   assert.equal(typeof api.apply, 'function')
   assert.ok(Array.isArray(api.inject), 'inject must list the services the client uses')
+  assert.ok(api.inject.includes('remote:commands'), 'inject uses the DSH 0.4 colon service key')
+  assert.ok(!api.inject.includes('remote.commands'))
 })
 
 await test('client: apply registers every slot the plugin owns', () => {

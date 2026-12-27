@@ -695,6 +695,35 @@ await test('apply: without a connection service the plugin still loads', () => {
   assert.ok(wired.tools.some((definition) => definition.name === 'trash'))
 })
 
+await test('workspace v3: a ghost workspace path comes from its default environment', async () => {
+  const lookedUp = []
+  const workspace = {
+    id: 'ws-v3',
+    defaultEnvironmentId: 'env-v3',
+    sessionIds: ['session-v3-ghost'],
+    async detachSession() {},
+  }
+  const registry = {
+    list: () => [workspace],
+    environments: {
+      mainDirectory(id) {
+        lookedUp.push(id)
+        return 'E:\\Ds'
+      },
+    },
+    unarchiveSession: async () => {},
+    unpinSession: async () => {},
+    resolveByPath: async () => workspace,
+  }
+  const { ctx, wired } = fakeContext({ connection: fakeConnection({}), registry })
+  apply(ctx, {})
+  const service = wired.services.find((entry) => entry.name === 'trash').value
+  const found = await service.ghosts()
+  assert.deepEqual(found.map((ghost) => ghost.sessionId), ['session-v3-ghost'])
+  assert.equal(found[0].workspacePath, 'E:\\Ds')
+  assert.deepEqual(lookedUp, ['env-v3'])
+})
+
 console.log('')
 if (failures.length > 0) {
   console.log(`${failures.length} failing, ${passed} passing`)

@@ -4,7 +4,7 @@
 
 ## 安装
 
-在仓库根目录执行 `pnpm install`，然后在 DSH 的 **插件 → 添加插件** 中填入 `packages/dsh-edit-resend` 的绝对路径，按页面提示刷新一次页面即可。需要 DSH `0.3.0-rc.4` 及以上。也可以一起安装套件 [`dshen`](../dshen/README.md)。
+在仓库根目录执行 `pnpm install`，然后在 DSH 的 **插件 → 添加插件** 中填入 `packages/dsh-edit-resend` 的绝对路径，按页面提示刷新一次页面即可。需要 DSH `0.4.0-rc.1` 及以上。也可以一起安装套件 [`dshen`](../dshen/README.md)。
 
 ## 使用
 
