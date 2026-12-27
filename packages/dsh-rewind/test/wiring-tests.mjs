@@ -289,6 +289,79 @@ await test('route: a Session with an open turn refuses permanent deletion', asyn
   }
 })
 
+await test('route: DSH 0.4 official deleteSession removes a running archived Session live', async () => {
+  const archivedId = 'session-archived-official'
+  const dir = path.join(home, 'sessions', slug, archivedId)
+  const rewindDir = path.join(home, 'rewind', 'sessions', archivedId)
+  await fsp.mkdir(dir, { recursive: true })
+  await fsp.writeFile(path.join(dir, 'session.v4.jsonl.zstd'), 'log')
+  await fsp.mkdir(rewindDir, { recursive: true })
+  await fsp.writeFile(path.join(rewindDir, 'state.json'), '{}')
+  const archivedIds = [archivedId]
+  const calls = { deleteSession: [], archive: [], unarchive: [], unpin: [], detach: [] }
+  const workspace = {
+    id: 'ws-official',
+    defaultEnvironmentId: 'env-official',
+    sessionIds: [archivedId],
+    async detachSession(id) {
+      calls.detach.push(id)
+      this.sessionIds = this.sessionIds.filter((candidate) => candidate !== id)
+    },
+  }
+  const registry = {
+    list: () => [workspace],
+    environments: { mainDirectory: (id) => id === 'env-official' ? 'E:\\Ds' : undefined },
+    deleteSession: async (id) => {
+      calls.deleteSession.push(id)
+      await fsp.rm(dir, { recursive: true, force: true })
+      workspace.sessionIds = workspace.sessionIds.filter((candidate) => candidate !== id)
+      archivedIds.splice(0, archivedIds.length)
+      return [id]
+    },
+    archiveSession: async (...args) => { calls.archive.push(args) },
+    unarchiveSession: async (id) => { calls.unarchive.push(id) },
+    unpinSession: async (id) => { calls.unpin.push(id) },
+    resolveByPath: async () => workspace,
+  }
+  const storageDomain = {
+    get: () => ({
+      table: () => ({
+        get: (id) => id === 'ws-official' ? { defaultEnvironmentId: 'env-official', sessionIds: [archivedId] } : undefined,
+      }),
+      global: {
+        get: () => ({ archivedSessionIds: [...archivedIds], pinnedSessionIds: [], workspaceIds: ['ws-official'] }),
+      },
+    }),
+  }
+  const record = {}
+  const connection = fakeConnection(record)
+  const { ctx } = fakeContext({
+    connection, registry, storageDomain, liveAgents: new Set([archivedId]), boundaryOf: () => ({ openTurnStartSeq: 5 }),
+  })
+  apply(ctx, {})
+  try {
+    const response = await record.route.fetch(new Request('http://127.0.0.1/api/dsh-rewind/trash', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'purge-in-place', sessionId: archivedId }),
+    }))
+    assert.equal(response.status, 200)
+    const payload = await response.json()
+    assert.equal(payload.ok, true)
+    assert.deepEqual(calls.deleteSession, [archivedId])
+    assert.deepEqual(calls.archive, [])
+    assert.deepEqual(calls.unarchive, [])
+    assert.deepEqual(calls.unpin, [])
+    assert.deepEqual(calls.detach, [])
+    assert.equal(payload.entries.some((entry) => entry.sessionId === archivedId), false)
+    await assert.rejects(fsp.stat(dir))
+    await assert.rejects(fsp.stat(rewindDir))
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true })
+    await fsp.rm(rewindDir, { recursive: true, force: true })
+  }
+})
+
 await test('rewind-message: fork mode asks the Host controller for a new Session', async () => {
   const target = keptId
   const requests = []

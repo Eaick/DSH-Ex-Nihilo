@@ -722,14 +722,33 @@ export function apply(ctx, config) {
   /**
    * Delete an archived Session for good: its log first, then its account.
    *
-   * A loaded agent is not a running Session: archiving already stopped the work,
-   * and DSH keeps the agent object resident. Only a Session with an open turn is
-   * refused, because its log may still be appended to. A loaded-but-idle Session
-   * is deleted and then parked — archived (hidden) until the next process start
-   * detaches its account, so the row never reappears under "Ungrouped".
+   * DSH 0.4 owns permanent deletion through `workspaceRegistry.deleteSession`:
+   * it stops and releases live Sessions, deletes their stored logs (including
+   * subagent/side descendants), clears the header index/workspace account/
+   * archive/pin sets, and announces `workspace/session-deleted`. That lets the
+   * sidebar drop the row live, without parking it until the next process start.
+   * Rewind still removes its own snapshots and the projection-cache row.
+   *
+   * Older hosts without that API keep the previous file-level fallback. A
+   * loaded agent is not a running Session there; only an open turn is refused,
+   * and an idle loaded Session is archived and parked until the next start.
    */
   const purgeInPlace = async (sessionId) => {
     const id = String(sessionId)
+    const registry = ctx.get('workspaceRegistry')
+    if (registry !== undefined && typeof registry.deleteSession === 'function') {
+      try {
+        const removed = await registry.deleteSession(id)
+        const ids = Array.isArray(removed) && removed.length > 0 ? removed : [id]
+        for (const removedId of ids) {
+          await fsp.rm(path.join(settings.storageDir, 'sessions', String(removedId)), { recursive: true, force: true }).catch(() => {})
+          await dropProjectionCache(removedId)
+        }
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: `删除会话失败：${describeError(error)}` }
+      }
+    }
     if (sessionRunning(id)) {
       return { ok: false, error: '该会话还有未结束的回合，先停止再来彻底删除' }
     }
