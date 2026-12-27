@@ -362,6 +362,68 @@ await test('route: DSH 0.4 official deleteSession removes a running archived Ses
   }
 })
 
+await test('route: an active write handle falls back to parked deletion and hides the row', async () => {
+  const archivedId = 'session-archived-writer-held'
+  const dir = path.join(home, 'sessions', slug, archivedId)
+  const rewindDir = path.join(home, 'rewind', 'sessions', archivedId)
+  await fsp.mkdir(dir, { recursive: true })
+  await fsp.writeFile(path.join(dir, 'session.v4.jsonl.zstd'), 'log')
+  await fsp.mkdir(rewindDir, { recursive: true })
+  await fsp.writeFile(path.join(rewindDir, 'state.json'), '{}')
+  const calls = { deleteSession: [], archive: [], unarchive: [] }
+  const workspace = { id: 'ws-held', defaultEnvironmentId: 'env-held', sessionIds: [archivedId], async detachSession() {} }
+  const registry = {
+    list: () => [workspace],
+    environments: { mainDirectory: () => 'E:\\Ds' },
+    deleteSession: async (id) => {
+      calls.deleteSession.push(id)
+      const error = new Error(`session "${id}" is already owned by an active write handle`)
+      error.name = 'SessionAlreadyOwnedError'
+      throw error
+    },
+    archiveSession: async (id) => { calls.archive.push(id) },
+    unarchiveSession: async (id) => { calls.unarchive.push(id) },
+    unpinSession: async () => {},
+    resolveByPath: async () => workspace,
+  }
+  const storageDomain = {
+    get: () => ({
+      table: () => ({ get: () => ({ defaultEnvironmentId: 'env-held', sessionIds: [archivedId] }) }),
+      global: { get: () => ({ archivedSessionIds: [archivedId], pinnedSessionIds: [], workspaceIds: ['ws-held'] }) },
+    }),
+  }
+  const record = {}
+  const connection = fakeConnection(record)
+  const { ctx } = fakeContext({
+    connection, registry, storageDomain, liveAgents: new Set([archivedId]), boundaryOf: () => ({ openTurnStartSeq: null }),
+  })
+  const parkedFile = path.join(home, 'rewind', 'parked.json')
+  await fsp.rm(parkedFile, { force: true })
+  apply(ctx, {})
+  try {
+    const response = await record.route.fetch(new Request('http://127.0.0.1/api/dsh-rewind/trash', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'purge-in-place', sessionId: archivedId }),
+    }))
+    assert.equal(response.status, 200)
+    const payload = await response.json()
+    assert.equal(payload.ok, true)
+    assert.equal(payload.entries.some((entry) => entry.sessionId === archivedId), false)
+    assert.deepEqual(calls.deleteSession, [archivedId])
+    assert.deepEqual(calls.archive, [archivedId])
+    assert.deepEqual(calls.unarchive, [])
+    const parked = JSON.parse(await fsp.readFile(parkedFile, 'utf8'))
+    assert.ok(parked.ids.includes(archivedId))
+    await assert.rejects(fsp.stat(dir))
+    await assert.rejects(fsp.stat(rewindDir))
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true })
+    await fsp.rm(rewindDir, { recursive: true, force: true })
+    await fsp.rm(parkedFile, { force: true })
+  }
+})
+
 await test('rewind-message: fork mode asks the Host controller for a new Session', async () => {
   const target = keptId
   const requests = []

@@ -746,7 +746,18 @@ export function apply(ctx, config) {
         }
         return { ok: true }
       } catch (error) {
-        return { ok: false, error: `删除会话失败：${describeError(error)}` }
+        // DSH 0.4.0-rc.1's Agent registry only cancels running turns on
+        // `workspace/session-stop`; it does not release an idle resident
+        // Agent's write handle. `deleteSession` then rejects with
+        // `SessionAlreadyOwnedError`. Fall back to the legacy file-level
+        // cleanup below, which removes the log and parks the live account.
+        const heldByWriter = error instanceof Error && (
+          error.name === 'SessionAlreadyOwnedError'
+          || /already owned by an active write handle/i.test(error.message)
+        )
+        if (!heldByWriter) {
+          return { ok: false, error: `删除会话失败：${describeError(error)}` }
+        }
       }
     }
     if (sessionRunning(id)) {

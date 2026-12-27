@@ -69,6 +69,7 @@
 - `prune`（页面按钮、`/trash-prune`、`trash prune`）摘掉「日志已不存在且不在回收站」的侧栏行；这类行来自插件之外的删除，或更早版本的 purge。
 - **归档且日志仍在原地的会话**（回收站页面的主要条目）：在 DSH 0.4 上彻底删除调用官方 `workspaceRegistry.deleteSession()`。官方会先停止并释放 live 会话、子代理和所属任务，等待释放后按后代优先删除持久日志，清理 header 索引、工作区账目、归档与置顶集合，并派发 `workspace/session-deleted`；客户端列表随 `api-session/removed` 实时移除，**不再需要重启**。rewind 随后清理自己的快照目录和投影缓存行。批量 `purge-all` 仍会跳过正在运行（有未结束回合）的条目并如实报告；单个删除可交给官方 API 停止并删除。
 - **旧宿主回退与通过 `/trash` 移入回收站的副本**：若宿主没有公开 `deleteSession`，或条目仍是已移动到回收站目录的副本，则沿用旧的逐文件清理：先摘工作区账号再删副本；本进程仍持有的 live 条目会先归档隐藏并把 id 记进 `<storageDir>/parked.json`，等下次激活或读取回收站时摘除账号。
+- **DSH 0.4.0-rc.1 的活跃写句柄兜底**：如果目标会话仍被当前进程驻留 Agent 持有写句柄（即使已归档且空闲），官方 `deleteSession` 会以 `SessionAlreadyOwnedError` 拒绝；rewind 会捕获它并回退到旧路径，立即删除日志、快照与投影缓存，归档隐藏并把账号记入 `parked.json`，等 Agent 释放或下次启动完成账号清理。回收站条目和侧栏行都会立即消失；彻底释放驻留 Agent 写句柄只能由 DSH 在会话关闭或进程退出时完成。
 - `prune` 会跳过本进程仍持有 agent 的失效条目并如实说明；后续由上面的 parked 清扫收尾。
 - 对磁盘副本的 `purge` 只删回收站副本，从不触碰仍在使用的会话；原地归档会话的单条 `purge-in-place` 则由 DSH 的 `deleteSession` 负责停止并删除。
 
