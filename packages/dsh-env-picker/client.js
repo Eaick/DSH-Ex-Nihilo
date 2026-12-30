@@ -116,7 +116,14 @@ window.__ModuleLoader__.load({
 }
 .ep-trigger:active { transform: scale(.985); }
 .ep-trigger-segment { display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; }
-.ep-trigger-icons { display: inline-flex; align-items: center; gap: 1px; flex: 0 0 auto; }
+.ep-trigger-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex: 0 0 auto;
+  /* Brand marks read slightly low beside the 12px label; nudge them to its optical center. */
+  transform: translateY(-.5px);
+}
 .ep-trigger-value {
   max-width: 108px;
   overflow: hidden;
