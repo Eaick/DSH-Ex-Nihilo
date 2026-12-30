@@ -121,8 +121,8 @@ window.__ModuleLoader__.load({
   align-items: center;
   gap: 1px;
   flex: 0 0 auto;
-  /* Brand marks read slightly low beside the 12px label; nudge them to its optical center. */
-  transform: translateY(-.5px);
+  /* Integer offset keeps rasterization identical across default, hover and focus states. */
+  transform: translateY(-1px);
 }
 .ep-trigger-value {
   max-width: 108px;
