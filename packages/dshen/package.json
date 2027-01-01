@@ -1,6 +1,6 @@
 {
   "name": "dshen",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "DSHEN — the DSH Ex Nihilo plugin suite: installs and composes the Ex Nihilo bundles.",
   "type": "module",
   "main": "index.js",
@@ -37,6 +37,7 @@
   "dependencies": {
     "dshen-edit-resend": "workspace:*",
     "dshen-env-picker": "workspace:*",
-    "dshen-rewind": "workspace:*"
+    "dshen-rewind": "workspace:*",
+    "dshen-art": "workspace:*"
   }
 }

@@ -1,0 +1,49 @@
+{
+  "name": "dshen-art",
+  "version": "0.6.0",
+  "description": "DSH Art (DSHEN): inline interactive web artifacts in chat — Art Kit components, live toys, KaTeX/Chart.js, source-grounded research, media inlining and a local versioned library.",
+  "type": "module",
+  "main": "index.js",
+  "license": "MIT",
+  "author": "Eaick",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Eaick/DSH-Ex-Nihilo.git",
+    "directory": "packages/dsh-art"
+  },
+  "homepage": "https://github.com/Eaick/DSH-Ex-Nihilo#readme",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "locale/*.json",
+    "docs"
+  ],
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": "^0.4.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  }
+}

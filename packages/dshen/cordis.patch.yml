@@ -7,3 +7,5 @@
       name: 'dshen-rewind'
     - id: edit-resend
       name: 'dshen-edit-resend'
+    - id: dsh-art
+      name: 'dshen-art'

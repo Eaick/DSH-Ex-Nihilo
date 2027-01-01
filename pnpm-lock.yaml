@@ -8,6 +8,8 @@ importers:
 
   .: {}
 
+  packages/dsh-art: {}
+
   packages/dsh-edit-resend: {}
 
   packages/dsh-env-picker:
@@ -20,6 +22,9 @@ importers:
 
   packages/dshen:
     dependencies:
+      dshen-art:
+        specifier: workspace:*
+        version: link:../dsh-art
       dshen-edit-resend:
         specifier: workspace:*
         version: link:../dsh-edit-resend

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Art — Articles and Library",
+    "description": "Render rich interactive articles inline in chat and archive them automatically into a built-in right-sidebar library with versions, pick-to-ask and action-to-chat.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -10,6 +10,7 @@
 │  ├─ dsh-edit-resend/    包名 dshen-edit-resend
 │  ├─ dsh-env-picker/     包名 dshen-env-picker
 │  ├─ dsh-rewind/         包名 dshen-rewind
+│  ├─ dsh-art/            包名 dshen-art
 │  └─ dshen/              套件包（暂时只能本地开发用）
 ├─ pnpm-workspace.yaml
 └─ package.json           私有根，只放脚本
@@ -42,6 +43,9 @@ node --test packages/dsh-edit-resend/test/*.test.mjs
 
 # 回滚 + 回收站（105 个用例）
 cd packages/dsh-rewind && node test/run-tests.mjs
+
+# Art：包名/id 一致性、桥脚本语法、图片素材内联/复用/去重
+node packages/dsh-art/test/art-tests.mjs
 ```
 
 打包检查（确认每个包里该有的文件都在）：
