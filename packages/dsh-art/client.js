@@ -544,8 +544,9 @@ setTimeout(reportHeight,150);setTimeout(reportHeight,800);setTimeout(reportHeigh
 .da-diag{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;font-size:12px;line-height:1.5;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#c97a00) 9%,transparent);border-bottom:1px solid var(--da-line);color:var(--da-ink);}
 .da-diag-text{flex:1;min-width:160px;color:var(--da-ink2);word-break:break-word;}
 .da-diag-icon{flex:none;color:var(--dsw-alias-state-warn-primary,#c97a00);font-size:14px;}
-.da-theater{position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#fbfaf7;color:var(--da-ink);display:flex;flex-direction:column;z-index:9999;}
+.da-theater{position:fixed;inset:0;width:100%;height:100vh;height:100dvh;box-sizing:border-box;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#fbfaf7;color:var(--da-ink);display:flex;flex-direction:column;z-index:9999;}
 .da-theater::backdrop{background:rgba(15,23,42,.35);}
+html[data-windows-titlebar]:not([data-fullscreen]) .da-theater{padding-top:var(--dsh-windows-titlebar-height, 0px);background:var(--dsw-specific-sidebar-fill, #fbfaf7);}
 .da-theater-bar{display:flex;align-items:center;gap:9px;flex:none;height:54px;padding:0 16px;border-bottom:1px solid var(--da-line);background:linear-gradient(180deg,color-mix(in srgb,var(--da-bg) 82%,transparent),color-mix(in srgb,var(--da-bg) 66%,transparent));backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);}
 .da-theater-title{font-size:14px;font-weight:650;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .da-pre{margin:0;padding:14px 16px;max-height:460px;overflow:auto;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--da-ink2);background:#fbfaf7;white-space:pre-wrap;word-break:break-word;}
@@ -698,7 +699,9 @@ setTimeout(reportHeight,150);setTimeout(reportHeight,800);setTimeout(reportHeigh
 .da-detail-bar{gap:8px;}
 .da-menu-item{height:34px;font-size:13px;padding:0 11px;}
 .da-theater-bar{height:56px;gap:10px;padding:0 18px;}
-.da-theater-title{font-size:15px;}
+.da-theater-title{font-size:15px;min-width:0;}
+@media (max-width:640px){.da-theater-bar{height:50px;gap:8px;padding:0 10px;}.da-theater-title{font-size:13.5px;}.da-theater-bar .da-btn{height:32px;padding:0 11px;font-size:12.5px;gap:4px;}.da-theater-bar .da-logo{width:24px;height:24px;border-radius:8px;font-size:13px;}}
+@media (max-height:480px){.da-theater-bar{height:46px;}}
 .da-btn:focus-visible,.da-iconbtn:focus-visible,.da-seg-btn:focus-visible,.da-crumb-btn:focus-visible,.da-folder-row:focus-visible,.da-item:focus-visible{outline:2px solid color-mix(in srgb,var(--da-accent) 70%,transparent);outline-offset:2px;}
 .da-folder-card:focus-visible{outline:none;}
 .da-folder-card:focus-visible .da-folder-cover{outline:2px solid color-mix(in srgb,var(--da-accent) 70%,transparent);outline-offset:3px;}
@@ -799,12 +802,12 @@ setTimeout(reportHeight,150);setTimeout(reportHeight,800);setTimeout(reportHeigh
       }, [title, itemId, sendText, insertDraftText, onDiag])
       return h('dialog', { ref: dialogRef, className: 'da-theater', 'aria-label': 'Art 全屏演示' }, [
         h('div', { key: 'bar', className: 'da-theater-bar' }, [
+          h('button', { key: 'x', className: 'da-btn', onClick: onClose, title: '退出全屏演示', 'aria-label': '退出全屏演示' }, [
+            h(Glyph, { key: 'g', name: 'back', size: 15 }), '退出演示',
+          ]),
           h(ArtIcon, { key: 'logo' }),
           h('strong', { key: 't', className: 'da-theater-title' }, title || 'Art 演示'),
           h('span', { key: 'sp', style: { flex: 1 } }),
-          h('button', { key: 'x', className: 'da-btn', onClick: onClose, title: '退出全屏演示' }, [
-            h(Glyph, { key: 'g', name: 'back', size: 15 }), '退出演示',
-          ]),
         ]),
         h('iframe', {
           key: 'frame', ref: frameRef, title: title || 'Art 全屏演示',
